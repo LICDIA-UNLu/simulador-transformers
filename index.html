@@ -2168,7 +2168,7 @@ const PASOS_ENCODER = [
   {
     numero: "3",
     corto: "Encoding posicional",
-    titulo: "Paso 3: Encoding posicional",
+    titulo: "Paso 3: Encoding Posicional",
     dibujar: escenaPosicional,
     esquema: ["encPE"],
     lineas: () => [
@@ -2179,7 +2179,7 @@ const PASOS_ENCODER = [
   {
     numero: "4",
     corto: "Self-Attention",
-    titulo: "Paso 4: Self-Attention en el encoder",
+    titulo: "Paso 4: Self-Attention en el Encoder",
     dibujar: escenaAtencion,
     esquema: ["encAtencion"],
     tokenInicial: 0,
@@ -2201,7 +2201,7 @@ const PASOS_ENCODER = [
   {
     numero: "5",
     corto: "Add & Norm",
-    titulo: "Paso 5: Bloque Add & Norm",
+    titulo: "Paso 5: Bloque ADD & NORM",
     dibujar: escenaAddNorm,
     esquema: ["encNorma1"],
     lineas: () => [
@@ -2250,7 +2250,7 @@ const PASOS_DECODER = [
   {
     numero: "4",
     corto: "Masked Self-Attention",
-    titulo: "Paso 4: Masked self-attention",
+    titulo: "Paso 4: Masked Self-Attention en el Decoder",
     dibujar: escenaAtencionEnmascarada,
     esquema: ["decMasked"],
     tokenInicial: 2,
@@ -2265,9 +2265,9 @@ const PASOS_DECODER = [
     ],
   },
   {
-    numero: "5",
+    numero: "N",
     corto: "Capas apiladas",
-    titulo: "Paso 5: Capas apiladas",
+    titulo: "Capas apiladas",
     dibujar: fase => escenaCapasDe(CONFIG_CAPAS.decoder, fase),
     esquema: ["decCaja"],
     lineas: () => [
@@ -2276,9 +2276,9 @@ const PASOS_DECODER = [
     ],
   },
   {
-    numero: "6",
+    numero: "",
     corto: "Linear y softmax",
-    titulo: "Paso 6: Linear y softmax",
+    titulo: "Linear y softmax",
     dibujar: escenaLinear,
     esquema: linea => linea === 0 ? ["decLinear"] : ["decSoftmax"],
     lineas: () => [
@@ -2288,9 +2288,9 @@ const PASOS_DECODER = [
     ],
   },
   {
-    numero: "7",
+    numero: "",
     corto: "Generación",
-    titulo: "Paso 7: Generación autorregresiva",
+    titulo: "Generación autorregresiva",
     dibujar: escenaGeneracion,
     esquema: ["decSoftmax", "decEntrada"],
     lineas: () => [
@@ -2302,9 +2302,9 @@ const PASOS_DECODER = [
 
 const PASOS_ENC_DEC = [
   {
-    numero: "1",
+    numero: "",
     corto: "Encoder",
-    titulo: "Paso 1: Encoder",
+    titulo: "Encoder",
     dibujar: escenaEncoderBloque,
     esquema: linea => linea === 0 ? ["encCaja"] : ["encCaja", "cruce"],
     lineas: () => [
@@ -2313,9 +2313,9 @@ const PASOS_ENC_DEC = [
     ],
   },
   {
-    numero: "2",
+    numero: "",
     corto: "Entrada del decoder",
-    titulo: "Paso 2: Entrada del decoder",
+    titulo: "Entrada del decoder",
     dibujar: escenaEntradaDecoder,
     esquema: linea => linea === 0 ? ["decEntrada"] : ["decEmbedding", "decPE"],
     lineas: () => [
@@ -2324,9 +2324,9 @@ const PASOS_ENC_DEC = [
     ],
   },
   {
-    numero: "3",
+    numero: "",
     corto: "Masked Self-Attention",
-    titulo: "Paso 3: Masked self-attention",
+    titulo: "Masked Self-Attention en el Decoder",
     dibujar: escenaAtencionDecoder,
     esquema: linea => linea === 0 ? ["decMasked"] : ["decNorma1"],
     tokenInicial: 1,
@@ -2337,9 +2337,9 @@ const PASOS_ENC_DEC = [
     ],
   },
   {
-    numero: "4",
+    numero: "",
     corto: "Cross-Attention",
-    titulo: "Paso 4: Cross-attention",
+    titulo: "Cross-Attention",
     dibujar: escenaCruzada,
     esquema: ["decCruzada", "cruce"],
     tokenInicial: 2,
@@ -2351,9 +2351,9 @@ const PASOS_ENC_DEC = [
     ],
   },
   {
-    numero: "5",
+    numero: "N",
     corto: "Capas apiladas",
-    titulo: "Paso 5: Capas apiladas",
+    titulo: "Capas apiladas",
     dibujar: fase => escenaCapasDe(CONFIG_CAPAS.encoderDecoder, fase),
     esquema: ["decCaja"],
     lineas: () => [
@@ -2362,9 +2362,9 @@ const PASOS_ENC_DEC = [
     ],
   },
   {
-    numero: "6",
+    numero: "",
     corto: "Salida",
-    titulo: "Paso 6: Linear, softmax y generación",
+    titulo: "Linear, softmax y generación",
     dibujar: escenaSalidaEncDec,
     esquema: linea => linea === 0 ? ["decLinear", "decSoftmax"] : ["decEntrada"],
     lineas: () => [
@@ -2732,7 +2732,7 @@ function elegirVariante(clave, modoPedido = modo) {
   barraPasos.innerHTML = "";
   PASOS.forEach((paso, n) => {
     const boton = document.createElement("button");
-    boton.innerHTML = `<span class="numero">${paso.numero}</span>${paso.corto}`;
+    boton.innerHTML = (paso.numero ? `<span class="numero">${paso.numero}</span>` : "") + paso.corto;
     boton.addEventListener("click", () => { mostrarEscena(primeraEscenaDe(n)); boton.blur(); });
     barraPasos.appendChild(boton);
   });
