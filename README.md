@@ -1,23 +1,75 @@
 # Simulador de Transformer
 
-Simulador visual que muestra, paso a paso, cómo la frase "Cuenta una historia." atraviesa un Transformer. Está pensado para proyectar en clase en *Aprendizaje Profundo* (Diplomatura en IA Generativa, Universidad Nacional de Luján). Se desarrolló en el marco del Laboratorio de Ciencia de Datos & Inteligencia Artificial (LICDIA).
+Simulador visual e interactivo que muestra, paso a paso, cómo la frase *"Cuenta una historia."* atraviesa un Transformer, desde la tokenización hasta la predicción del token siguiente. Con vectores de dimensión 3, cada cuenta puede seguirse con lápiz y papel.
+
+Se usa en *Aprendizaje Profundo*, materia de la Diplomatura en IA Generativa de la Universidad Nacional de Luján, y se desarrolló en el [Laboratorio de Ciencia de Datos & Inteligencia Artificial (LICDIA)](https://licdia.unlu.edu.ar/).
+
+**[Abrir el simulador](https://licdia-unlu.github.io/simulador-transformers/)**
+
+![Self-attention de "Cuenta" en el encoder, con el peso α hacia cada palabra y el embedding contextualizado que resulta](imagenes/self-attention.png)
 
 ## Variantes
 
-- **Encoder-only**: tokenización, embeddings, encoding posicional, self-attention, Add & Norm, feed-forward y capas apiladas.
-- **Decoder-only**: masked self-attention, capa Linear con W<sub>vocab</sub>, softmax sobre las candidatas y generación autorregresiva hasta EOS.
-- **Encoder-decoder**: el encoder procesa el prompt y el decoder usa cross-attention, con Q del decoder y K y V del encoder, como en T5 o en traducción.
+Las tres variantes parten de la misma frase y de los mismos embeddings, de modo que las diferencias entre arquitecturas quedan a la vista.
 
-Cada variante tiene su dirección: `index.html#encoder-only`, `index.html#decoder-only` e `index.html#encoder-decoder`.
+| Variante | Recorrido | Modelos de referencia |
+|---|---|---|
+| [Encoder-only](https://licdia-unlu.github.io/simulador-transformers/#encoder-only) | Tokenización, embeddings, encoding posicional, self-attention, Add & Norm, feed-forward y capas apiladas, hasta el embedding contextualizado de cada token | BERT |
+| [Decoder-only](https://licdia-unlu.github.io/simulador-transformers/#decoder-only) | Masked self-attention, capas apiladas, capa Linear con W<sub>vocab</sub>, softmax sobre las candidatas y generación autorregresiva hasta EOS | GPT |
+| [Encoder-decoder](https://licdia-unlu.github.io/simulador-transformers/#encoder-decoder) | El encoder procesa el prompt y el decoder genera la traducción *"Tell a story."* con cross-attention, donde Q sale del decoder y K y V salen del encoder | T5 |
 
-Al pie del panel, un esquema de la arquitectura, redibujado del de Vaswani et al. (2017), marca en rojo la parte que se está viendo. Lo que la variante no usa queda casi borrado.
+<table>
+  <tr>
+    <td width="50%"><img src="imagenes/masked-self-attention.png" alt="Matriz de masked self-attention del decoder-only, con los tokens posteriores enmascarados con menos infinito"></td>
+    <td width="50%"><img src="imagenes/cross-attention.png" alt="Cross-attention del encoder-decoder: el token a del decoder mira a los tokens del encoder"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Decoder-only.</b> La máscara triangular impide que cada token mire hacia adelante.</td>
+    <td align="center"><b>Encoder-decoder.</b> El token "a" del decoder mira sobre todo a "historia".</td>
+  </tr>
+</table>
 
-## Valores
-
-Los tokens, los IDs, los embeddings (d = 3), el encoding posicional, las matrices W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> y la tabla de Q, K y V son los de las diapositivas de la materia. El decoder-only usa otro vocabulario, con sus propios IDs.
-
-Las diapositivas siguen a "Cuenta" en la primera capa del encoder: su atención con todas las palabras, el Add & Norm y la salida de la feed-forward son los de las diapositivas. Los demás tokens usan las mismas fórmulas. Lo que las diapositivas no traen (los pesos de la feed-forward, las capas 2 a N, el decoder y la cross-attention) se calcula en el navegador con pesos fijos y se marca como ilustrativo. En la primera capa, el sesgo b<sub>2</sub> de la feed-forward se elige para que la salida de "Cuenta" coincida con la de las diapositivas.
+Al pie del panel, un esquema de la arquitectura redibujado del de Vaswani et al. (2017) marca en rojo la parte que se está viendo. Lo que la variante no usa queda casi borrado.
 
 ## Uso
 
-Es un único archivo autocontenido, sin dependencias: se abre `index.html` en cualquier navegador moderno, o la versión publicada en GitHub Pages. Se recorre con los botones Anterior, Reproducir y Siguiente, con las flechas del teclado y la barra espaciadora, o con la barra de pasos. En los pasos de atención, un clic en un token muestra sus pesos.
+El simulador está pensado para proyectar en clase. El escenario mantiene la proporción 16:9 y se adapta a la ventana sin barras de desplazamiento.
+
+| Acción | Cómo |
+|---|---|
+| Avanzar y retroceder | Botones Siguiente y Anterior, flechas → y ←, o AvPág y RePág (las teclas que envían los punteros de presentación) |
+| Reproducir y pausar | Botón Reproducir o barra espaciadora |
+| Saltar a un paso | Barra de pasos, debajo del título |
+| Cambiar de variante | Selector arriba a la derecha, o la dirección con `#encoder-only`, `#decoder-only` o `#encoder-decoder` |
+| Elegir el token que mira | Clic en un token durante los pasos de atención |
+
+## Origen de los valores
+
+Los números del ejemplo siguen las diapositivas de la clase *Arquitectura de Transformers* de la materia. Lo que las diapositivas no traen se calcula en el navegador con pesos fijos, y el simulador lo indica con un cartel de valores ilustrativos.
+
+| Parte | Origen |
+|---|---|
+| Tokens, IDs, embeddings (d = 3) y encoding posicional | Diapositivas. El decoder-only usa otro vocabulario, con sus propios IDs |
+| Matrices W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> y tabla de Q, K y V | Diapositivas |
+| Self-attention, Add & Norm y salida de la feed-forward de "Cuenta" en la primera capa | Diapositivas |
+| Self-attention de los demás tokens | Misma fórmula, calculada en el navegador |
+| Probabilidades del token siguiente en el decoder-only | Diapositivas. Los logits se calculan como ln p, de modo que softmax devuelve esas probabilidades |
+| Pesos de la feed-forward, capas 2 a N, decoder del encoder-decoder y cross-attention | Ilustrativos |
+
+En la primera capa del encoder, el sesgo b<sub>2</sub> de la feed-forward se elige para que la salida de "Cuenta" coincida con la de las diapositivas.
+
+## Ejecución local
+
+Todo el simulador está en `index.html`, con el HTML, el CSS y el JavaScript juntos, sin frameworks ni paso de compilación. Basta con abrirlo en un navegador moderno. La única dependencia externa es la tipografía Comfortaa de Google Fonts; sin conexión se usa una tipografía del sistema.
+
+El código está escrito en español y organizado en secciones: datos de las diapositivas, cuentas, valores ilustrativos, escenas de cada variante, textos del panel y controles.
+
+```
+index.html   el simulador completo
+imagenes/    capturas de este README
+```
+
+## Referencias
+
+- Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł. y Polosukhin, I. (2017). Attention Is All You Need. En *Advances in Neural Information Processing Systems 30*. [arXiv:1706.03762](https://arxiv.org/abs/1706.03762)
+- Devlin, J., Chang, M.-W., Lee, K. y Toutanova, K. (2019). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. En *Proceedings of NAACL-HLT 2019*. [arXiv:1810.04805](https://arxiv.org/abs/1810.04805)
