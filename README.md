@@ -1,6 +1,6 @@
 # Simulador de Transformer
 
-Simulador visual e interactivo que muestra, paso a paso, cómo la frase *"Cuenta una historia."* atraviesa un Transformer, desde la tokenización hasta la predicción del token siguiente. Con vectores de dimensión 3, cada cuenta puede seguirse con lápiz y papel.
+Simulador visual e interactivo que muestra, paso a paso, cómo la frase *"Cuenta una historia."* atraviesa un Transformer, desde la tokenización hasta la predicción del token siguiente, y cómo se entrena. Con vectores de dimensión 3, cada cuenta puede seguirse con lápiz y papel.
 
 Se usa en *Aprendizaje Profundo*, materia de la Diplomatura en IA Generativa de la Universidad Nacional de Luján, y se desarrolló en el [Laboratorio de Ciencia de Datos & Inteligencia Artificial (LICDIA)](https://licdia.unlu.edu.ar/).
 
@@ -31,16 +31,29 @@ Las tres variantes parten de la misma frase y de los mismos embeddings, de modo 
 
 Al pie del panel, un esquema de la arquitectura redibujado del de Vaswani et al. (2017) marca en rojo la parte que se está viendo. Lo que la variante no usa queda casi borrado.
 
+## Modo entrenamiento
+
+El interruptor de arriba a la derecha pasa de la inferencia al entrenamiento, en la misma variante. Cada variante muestra su forma de entrenar, con la pérdida y la retropropagación.
+
+| Variante | Entrenamiento |
+|---|---|
+| [Encoder‑only](https://licdia-unlu.github.io/simulador-transformers/#encoder-only-entrenamiento) | Se oculta "una" con [MASK] y el modelo la predice. La pérdida es −ln p("una") y la retropropagación ajusta W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> |
+| [Decoder‑only](https://licdia-unlu.github.io/simulador-transformers/#decoder-only-entrenamiento) | La frase es la entrada y, corrida un lugar, el objetivo. Teacher forcing, pérdida promedio de las posiciones y gradiente hasta W<sub>vocab</sub> y los embeddings |
+| [Encoder‑decoder](https://licdia-unlu.github.io/simulador-transformers/#encoder-decoder-entrenamiento) | El par *"Cuenta una historia."* y *"Tell a story."*, la salida desplazada con BOS como entrada del decoder, teacher forcing frente a la generación token por token y el gradiente que llega al encoder por la cross-attention |
+
+![Teacher forcing en el encoder-decoder: el decoder recibe la salida desplazada completa y predice las cinco posiciones en una sola pasada](imagenes/teacher-forcing.png)
+
 ## Uso
 
-El simulador está pensado para proyectar en clase. El escenario mantiene la proporción 16:9 y se adapta a la ventana sin barras de desplazamiento.
+El simulador está pensado para proyectar en clase. El escenario mantiene la proporción 16:9 y se adapta a la ventana sin barras de desplazamiento. En un teléfono se usa en horizontal: en vertical pide girarlo.
 
 | Acción | Cómo |
 |---|---|
-| Avanzar y retroceder | Botones Siguiente y Anterior, flechas → y ←, o AvPág y RePág (las teclas que envían los punteros de presentación) |
+| Avanzar y retroceder | Botones Siguiente y Anterior, flechas → y ←, o AvPág y RePág (las teclas que envían los punteros de presentación). En pantallas táctiles, deslizando el dedo |
 | Reproducir y pausar | Botón Reproducir o barra espaciadora |
 | Saltar a un paso | Barra de pasos, debajo del título |
 | Cambiar de variante | Selector arriba a la derecha, o la dirección con `#encoder-only`, `#decoder-only` o `#encoder-decoder` |
+| Pasar a inferencia o entrenamiento | Interruptor arriba a la derecha, o la dirección con `-entrenamiento` al final, por ejemplo `#decoder-only-entrenamiento` |
 | Elegir el token que mira | Clic en un token durante los pasos de atención |
 
 ## Origen de los valores
@@ -55,6 +68,7 @@ Los números del ejemplo siguen las diapositivas de la clase *Arquitectura de Tr
 | Self-attention de los demás tokens | Misma fórmula, calculada en el navegador |
 | Probabilidades del token siguiente en el decoder-only | Diapositivas. Los logits se calculan como ln p, de modo que softmax devuelve esas probabilidades |
 | Pesos de la feed-forward, capas 2 a N, decoder del encoder-decoder y cross-attention | Ilustrativos |
+| Entrenamiento: embedding de [MASK], probabilidades antes y después del ajuste y gradiente de W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> | Ilustrativos. La pérdida de cada posición y su promedio se calculan con esas probabilidades |
 
 En la primera capa del encoder, el sesgo b<sub>2</sub> de la feed-forward se elige para que la salida de "Cuenta" coincida con la de las diapositivas.
 
