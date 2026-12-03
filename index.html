@@ -1,0 +1,2069 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de Transformer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --azul-titulo: #1c4587;
+    --azul: #4a86e8;
+    --celeste: #a4c2f4;
+    --celeste-claro: #eef3fd;
+    --gris: #eeeeee;
+    --naranja: #e69138;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  body { font-family: "Comfortaa", "Trebuchet MS", "Segoe UI", sans-serif; color: #333; }
+
+  /* El escenario mide siempre 1600 x 900 (16:9) y se escala entero para entrar en la ventana. */
+  #escenario { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 0 0; background: #fff; }
+
+  /* ---------- Franja de título ---------- */
+  .franja { height: 64px; background: var(--gris); display: flex; align-items: center; justify-content: space-between; padding: 0 32px 0 24px; }
+  .marca { display: flex; align-items: center; gap: 14px; }
+  .marca img { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; flex: none; }
+  .franja h1 { margin: 0; font-size: 30px; font-weight: 700; color: var(--azul-titulo); }
+  #variantes { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #fff; border: 2px solid var(--celeste); }
+  #variantes button { font: inherit; font-size: 17px; font-weight: 700; color: var(--azul-titulo); background: transparent; border: 0; border-radius: 999px; padding: 6px 18px; cursor: pointer; transition: background-color .3s, color .3s; }
+  #variantes button.activa { background: var(--azul); color: #fff; }
+
+  /* ---------- Barra de pasos ---------- */
+  #barraPasos { height: 56px; display: flex; gap: 8px; padding: 9px 24px 7px; }
+  #barraPasos button { flex: 1 1 auto; white-space: nowrap; font: inherit; font-size: 17px; font-weight: 700; color: var(--azul-titulo); background: #fff; border: 2px solid var(--celeste); border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px; transition: background-color .3s, color .3s, border-color .3s; }
+  #barraPasos .numero { width: 26px; height: 26px; border-radius: 50%; background: var(--celeste); color: var(--azul-titulo); display: grid; place-items: center; font-size: 15px; }
+  #barraPasos button.hecho { background: var(--celeste-claro); }
+  #barraPasos button.activo { background: var(--azul); border-color: var(--azul); color: #fff; }
+  #barraPasos button.activo .numero { background: #fff; }
+
+  /* ---------- Zona visual y panel ---------- */
+  main { position: absolute; left: 0; top: 120px; width: 1600px; height: 716px; }
+  #visual { position: absolute; left: 0; top: 0; width: 1130px; height: 716px; overflow: hidden; }
+  #lineas { position: absolute; left: 0; top: 0; width: 1130px; height: 716px; }
+  #panel { position: absolute; left: 1130px; top: 0; width: 470px; height: 716px; padding: 22px 28px 0 26px; border-left: 3px solid var(--gris); display: flex; flex-direction: column; }
+  #panel h2 { flex: none; margin: 0 0 16px; font-size: 25px; line-height: 1.25; color: var(--azul); }
+  #explicacion { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .linea.escondida { display: none; }
+  .linea { font-size: 20px; line-height: 1.45; color: #8a8a8a; padding: 7px 12px; margin-bottom: 6px; border-left: 5px solid transparent; border-radius: 6px; transition: background-color .4s, color .4s; }
+  .linea.actual { color: #222; background: var(--celeste-claro); border-left-color: var(--azul); }
+  .linea.futura { visibility: hidden; }
+  .linea b { color: var(--azul-titulo); white-space: nowrap; }
+  .formula { display: block; margin-top: 4px; font-weight: 700; color: var(--azul-titulo); white-space: nowrap; }
+  .linea:not(.actual) b, .linea:not(.actual) .formula { color: inherit; }
+  .raiz { font-family: Arial, Helvetica, sans-serif; }
+  .pista { font-size: 17px; line-height: 1.4; color: var(--azul); padding: 4px 12px; }
+
+  /* Esquema del Transformer al pie del panel: en rojo, lo que se está viendo */
+  #esquema { flex: none; width: 416px; height: 262px; margin: 8px 0 14px; }
+  #esquema text { font-size: 11px; font-weight: 700; fill: #333; text-anchor: middle; dominant-baseline: central; }
+  #esquema .pieza { transition: opacity .4s; }
+  #esquema .pieza.apagada { opacity: .4; }
+  #esquema .pieza.fuera { opacity: .12; }
+  #esquema .marco { fill: none; stroke: transparent; stroke-width: 2.5; transition: stroke .4s; }
+  #esquema .activa .marco { stroke: #cc0000; }
+  #esquema .flecha { fill: none; stroke: #888; stroke-width: 1.3; marker-end: url(#puntaEsquema); }
+  #esquema .activa .flecha { stroke: #cc0000; stroke-width: 2; marker-end: url(#puntaEsquemaRoja); }
+
+  /* ---------- Controles ---------- */
+  #controles { position: absolute; left: 0; top: 836px; width: 1600px; height: 64px; border-top: 3px solid var(--gris); display: flex; align-items: center; justify-content: center; gap: 12px; }
+  #controles button { font: inherit; font-size: 18px; font-weight: 700; height: 42px; padding: 0 22px; border-radius: 21px; border: 2px solid var(--azul); background: #fff; color: var(--azul-titulo); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px; }
+  #controles button.principal { background: var(--azul); color: #fff; min-width: 176px; }
+  #controles button:disabled { opacity: .35; cursor: default; }
+  #controles svg { width: 14px; height: 14px; }
+  #avance { position: absolute; left: 32px; display: flex; align-items: center; gap: 8px; }
+  #avance i { width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 2px solid var(--celeste); }
+  #avance i.hecho { background: var(--celeste); }
+  #avance i.actual { background: var(--azul); border-color: var(--azul); }
+  #teclas { position: absolute; right: 32px; font-size: 15px; color: #777; }
+
+  /* ---------- Actores: todo lo que se mueve en la zona visual ---------- */
+  .actor { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; white-space: nowrap; transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .5s ease; }
+
+  .ficha { font-size: 30px; font-weight: 700; line-height: 34px; color: var(--azul-titulo); background: #dbe7fb; border: 3px solid var(--azul); border-radius: 14px; padding: 8px 22px; min-width: 110px; text-align: center;
+           transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .5s ease, font-size .7s, line-height .7s, padding .7s, min-width .7s, background-color .5s, border-color .5s, color .5s, box-shadow .5s; }
+  .ficha.texto { font-size: 68px; line-height: 76px; padding: 8px 0; min-width: 0; background: transparent; border-color: transparent; }
+  .ficha.clicable { pointer-events: auto; cursor: pointer; }
+  .ficha.especial { background: var(--gris); border-color: #9a9a9a; color: #555; }
+  .ficha.fantasma { background: #fff; border-style: dashed; border-color: var(--celeste); color: #8a8a8a; }
+  .ficha.elegida { background: var(--azul); border-color: var(--azul); color: #fff; box-shadow: 0 0 0 5px var(--celeste); }
+  #medidor { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; font-size: 68px; font-weight: 700; }
+  #medidorFicha { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; }
+
+  .id { font-size: 20px; font-weight: 600; color: #666; }
+  .id b { color: var(--azul-titulo); }
+
+  .tira { display: flex; gap: 4px; }
+  .celda { width: 64px; height: 40px; border-radius: 8px; display: grid; place-items: center; font-size: 19px; font-weight: 700; background: #fff; box-shadow: inset 0 0 0 1.5px rgba(28, 69, 135, .28); transition: background-color .9s ease, color .9s ease; }
+  .tira.oculta { gap: 3px; }
+  .tira.oculta .celda { width: 32px; height: 38px; border-radius: 6px; font-size: 14px; }
+  .tira.resaltada .celda { box-shadow: inset 0 0 0 3px var(--azul-titulo); }
+  .tira.pulso .celda { animation: latido .7s ease; }
+  @keyframes latido { 40% { transform: scale(1.12); } }
+
+  .rotulo { width: 136px; height: 40px; display: flex; align-items: center; justify-content: flex-end; text-align: right; white-space: normal; font-size: 16px; font-weight: 700; line-height: 1.2; color: var(--azul-titulo); }
+  .nota { font-size: 16px; color: #555; }
+  .nota b { color: var(--azul-titulo); }
+
+  .chip { width: 96px; height: 34px; border-radius: 17px; border: 2px solid var(--celeste); background: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--azul-titulo); }
+  .chip.alfa { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .chip.bloqueado { background: #f1f1f1; border-color: #d4d4d4; color: #9a9a9a; }
+  .signo { width: 32px; height: 32px; border-radius: 50%; background: var(--azul); color: #fff; display: grid; place-items: center; font-size: 24px; font-weight: 700; line-height: 1; }
+
+  .caja { width: 944px; height: 40px; border-radius: 10px; background: var(--celeste-claro); border: 2px solid var(--celeste); display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--azul-titulo); }
+  .caja.bloque { height: 60px; font-size: 20px; border-width: 3px; border-color: var(--azul); }
+
+  .insignia { font-size: 15px; font-weight: 700; color: #7a5200; background: #fff2cc; border: 2px solid #f1c232; border-radius: 999px; padding: 4px 14px; }
+  .leyenda { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #777; }
+  .leyenda i { width: 120px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--naranja), #fff, var(--azul)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+
+  .multihead { width: 944px; padding: 14px 8px; border-radius: 12px; background: var(--celeste-claro); border: 2px solid var(--celeste); text-align: center; color: var(--azul-titulo); }
+  .multihead .titulo { font-size: 19px; font-weight: 700; }
+  .multihead .fila { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+  .multihead .head { width: 68px; padding: 7px 0; border-radius: 8px; background: #fff; border: 2px solid var(--azul); font-size: 14px; font-weight: 700; }
+  .multihead .head span { display: block; font-size: 18px; color: var(--azul); }
+  .multihead .pie { font-size: 17px; }
+
+  .cajaCapa { width: 916px; padding: 12px 16px 6px; border-radius: 14px; background: #fff; border: 3px solid var(--azul); }
+  .cajaCapa .contador { font-size: 24px; font-weight: 700; color: var(--azul-titulo); margin-bottom: 10px; }
+  .cajaCapa .contador b { display: inline-block; min-width: 22px; text-align: center; color: var(--azul); }
+  .subcapa { height: 40px; margin-bottom: 8px; border-radius: 10px; background: var(--celeste-claro); border: 2px solid var(--celeste); display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--azul-titulo); transition: background-color .25s, color .25s, border-color .25s; }
+  .cajaCapa.compacta .subcapa { height: 36px; margin-bottom: 6px; font-size: 17px; }
+  .subcapa.encendida { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .pila { display: flex; flex-direction: column; gap: 6px; }
+  .pila i { width: 84px; height: 28px; border-radius: 7px; border: 2px solid var(--celeste); background: #fff; display: grid; place-items: center; font-style: normal; font-size: 14px; font-weight: 700; color: var(--azul-titulo); transition: background-color .3s, color .3s; }
+  .pila i.hecha { background: var(--celeste); }
+  .pila i.actual { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .usos { display: flex; gap: 28px; }
+  .usos span { font-size: 22px; font-weight: 700; color: var(--azul-titulo); background: #fff; border: 3px solid var(--azul); border-radius: 999px; padding: 10px 28px; }
+
+  /* Matriz de la máscara: una fila por token que mira y una columna por token mirado */
+  .matriz { display: grid; grid-template-columns: 104px repeat(4, 80px); gap: 4px; }
+  .matriz .titulo { grid-column: 1 / -1; text-align: center; font-size: 18px; font-weight: 700; color: var(--azul-titulo); padding-bottom: 6px; }
+  .matriz > span { height: 40px; display: grid; place-items: center; border-radius: 8px; font-size: 17px; font-weight: 700; color: #1c2f4f; }
+  .matriz .cabecera { font-size: 16px; color: var(--azul-titulo); }
+  .matriz .cabecera.fila { place-items: center end; padding-right: 10px; }
+  .matriz .cabecera.fila.elegida { color: var(--azul); }
+  .matriz .valor { box-shadow: inset 0 0 0 1.5px rgba(28, 69, 135, .28); }
+  .matriz .valor.elegida { box-shadow: inset 0 0 0 3px var(--azul-titulo); }
+  .matriz .bloqueada { background: #f1f1f1; color: #9a9a9a; }
+
+  /* Matrices de proyección W_Q, W_K y W_V */
+  .proyeccion { text-align: center; color: var(--azul-titulo); }
+  .proyeccion .titulo { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
+  .proyeccion .celdas { display: grid; grid-template-columns: repeat(3, 56px); gap: 4px; justify-content: center; }
+  .proyeccion .celda { width: 56px; height: 36px; font-size: 17px; }
+  .proyeccion .resultado { margin-top: 10px; font-size: 18px; font-weight: 700; }
+
+  /* Logits y probabilidades del token siguiente */
+  .logits { display: flex; gap: 10px; }
+  .logits div { width: 92px; text-align: center; font-size: 16px; font-weight: 600; color: #555; }
+  .logits .celda { width: 92px; margin-bottom: 6px; }
+  .logits .resto { background: #f1f1f1; color: #888; }
+  .barras { display: grid; grid-template-columns: 210px 380px 64px; gap: 6px 12px; align-items: center; }
+  .barras .palabra { text-align: right; font-size: 19px; font-weight: 700; color: var(--azul-titulo); }
+  .barras .palabra.resto { color: #888; font-weight: 600; }
+  .barras .riel { height: 30px; border-radius: 8px; background: var(--celeste-claro); position: relative; overflow: hidden; }
+  .barras .riel i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 8px; background: var(--celeste); transition: width .9s ease, background-color .5s; }
+  .barras .riel.resto i { background: #d9d9d9; }
+  .barras .valor { font-size: 19px; font-weight: 700; color: var(--azul-titulo); }
+  .barras.conElegida .riel.primera i { background: var(--azul); }
+
+  /* ---------- Líneas en SVG ---------- */
+  .conector { fill: none; stroke: #7f8fa6; stroke-width: 2; }
+  .residual { stroke: var(--azul); stroke-width: 3; stroke-dasharray: 7 5; }
+  .divisor { stroke: var(--gris); stroke-width: 3; }
+  .peso { fill: none; opacity: .7; }
+  .arco { fill: none; stroke: var(--azul); stroke-linecap: round; opacity: .78; }
+  .arco.trazo { stroke-dasharray: 1; stroke-dashoffset: 1; animation: trazar .8s ease forwards; }
+  .valorArco rect { fill: #fff; stroke: var(--azul); stroke-width: 2; }
+  .valorArco text { font-size: 17px; font-weight: 700; fill: var(--azul-titulo); text-anchor: middle; dominant-baseline: central; }
+  .signoSuma { font-size: 26px; font-weight: 700; fill: var(--azul); text-anchor: middle; dominant-baseline: central; }
+  .textoFlecha { font-size: 16px; font-weight: 700; fill: var(--azul-titulo); text-anchor: middle; }
+  .aparece { animation: aparecer .5s ease both; animation-delay: var(--demora, 0s); }
+  @keyframes aparecer { from { opacity: 0; } }
+  @keyframes trazar { to { stroke-dashoffset: 0; } }
+</style>
+</head>
+<body>
+
+<div id="escenario">
+  <header class="franja">
+    <div class="marca">
+      <img src="data:image/png;base64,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" alt="Logo del Laboratorio de Ciencia de Datos e Inteligencia Artificial (LICDIA)">
+      <h1>Simulador de Transformer</h1>
+    </div>
+    <nav id="variantes"></nav>
+  </header>
+
+  <nav id="barraPasos"></nav>
+
+  <main>
+    <section id="visual">
+      <svg id="lineas" viewBox="0 0 1130 716">
+        <defs>
+          <marker id="punta" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#7f8fa6"/>
+          </marker>
+          <marker id="puntaAzul" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a86e8"/>
+          </marker>
+        </defs>
+        <g id="trazos"></g>
+      </svg>
+      <div id="medidor"><span>Cuenta</span> <span>una</span> <span>historia</span><span>.</span></div>
+      <div id="medidorFicha" class="ficha"></div>
+    </section>
+    <aside id="panel">
+      <h2 id="tituloPaso"></h2>
+      <div id="explicacion"></div>
+      <svg id="esquema" viewBox="0 0 416 262" role="img" aria-label="Esquema del Transformer con la parte que se está viendo"></svg>
+    </aside>
+  </main>
+
+  <footer id="controles">
+    <div id="avance"></div>
+    <button id="botonAnterior"><svg viewBox="0 0 16 16"><path d="M12 2 4 8l8 6z" fill="currentColor"/></svg>Anterior</button>
+    <button id="botonReproducir" class="principal"></button>
+    <button id="botonSiguiente">Siguiente<svg viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z" fill="currentColor"/></svg></button>
+    <button id="botonReiniciar"><svg viewBox="0 0 16 16"><path d="M8 3.5a5 5 0 1 0 5 5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 0l4.5 3.5-4.5 3.5z" fill="currentColor"/></svg>Reiniciar</button>
+    <div id="teclas">Teclas: flechas ← → y barra espaciadora</div>
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+// =====================================================================
+// 1. Datos de las diapos (son los números de la presentación: no cambiar)
+// =====================================================================
+const TOKENS = ["Cuenta", "una", "historia", "."];
+const IDS = [2010, 4501, 6789, 102];
+const IDS_DECODER = [1345, 202, 6784, 13];   // en la diapo 39 el decoder-only tiene otro vocabulario
+const D = 3;                     // dimensión de los vectores del ejemplo
+const RAIZ_DK = Math.sqrt(3);     // √dk, con dk = 3
+const N_CAPAS = 6;                // capas del encoder original
+
+const EMBEDDING = [[0.2, 0.6, 0.1], [0.3, 0.5, 0.4], [0.7, 0.2, 0.8], [0.1, 0.3, 0.2]];
+const EMBEDDING_CON_PE = [[0.2, 1.6, 0.1], [1.14, 1.04, 0.4], [1.61, -0.22, 0.8], [0.24, -0.69, 0.2]];
+
+const Q = [[0.34, 0.20, 0.07], [0.31, 0.26, 0.44], [0.36, 0.36, 0.68], [0.28, 0.17, 0.39]];
+const K = [[0.07, 0.34, 0.71], [0.42, 0.41, 0.50], [0.64, 0.40, 0.47], [0.19, 0.28, 0.52]];
+const V = [[0.20, 0.11, 0.65], [0.37, 0.54, 0.64], [0.44, 0.64, 0.56], [0.17, 0.37, 0.53]];
+
+// Matrices de proyección de la diapo 24. Dan la fila de "Cuenta" de la tabla de Q, K y V.
+const W_Q = [[0.1, 0.0, 0.3], [0.2, 0.1, 0.0], [0.0, 0.4, 0.1]];
+const W_K = [[0.3, 0.1, 0.2], [0.0, 0.2, 0.4], [0.1, 0.0, 0.3]];
+const W_V = [[0.2, 0.3, 0.0], [0.1, 0.0, 0.4], [0.0, 0.5, 0.1]];
+
+// Self-attention de "Cuenta", tal cual está en las diapos 27, 28 y 32.
+// La suma es la de la diapo 32: con los α × V de la diapo 28 el tercer componente da 0.595.
+const ATENCION_DE_CUENTA = {
+  score:    [0.14, 0.26, 0.33, 0.16],
+  escalado: [0.081, 0.150, 0.190, 0.092],
+  alfa:     [0.238, 0.255, 0.266, 0.241],
+  alfaV:    [[0.048, 0.026, 0.155], [0.094, 0.138, 0.163], [0.117, 0.170, 0.149], [0.041, 0.089, 0.128]],
+  suma:     [0.300, 0.423, 0.594],
+};
+
+// Add & Norm y Feed-Forward de "Cuenta" en la primera capa del encoder (diapos 32 y 34).
+// La diapo normaliza con μ y σ redondeados a tres decimales.
+const NORMA_DE_CUENTA = [-0.845, 1.405, -0.558];
+const FFN_DE_CUENTA = [-0.164, 0.576, 0.066];
+
+// Decoder-only: probabilidades del token siguiente después de softmax.
+const CANDIDATAS = [{ token: "una", p: 0.54 }, { token: "el", p: 0.14 }, { token: "su", p: 0.09 }, { token: "cuenta", p: 0.06 }];
+
+// Encoder-decoder: ejemplo de traducción. El decoder arrancó con BOS, ya generó "Tell" y "a"
+// y ahora predice "story". Las diapos no traen estos números: son valores ilustrativos.
+const TOKENS_DEC = ["BOS", "Tell", "a"];
+const EMBEDDING_DEC = [[0.1, 0.1, 0.1], [0.3, 0.6, 0.2], [0.4, 0.4, 0.5]];
+
+// =====================================================================
+// 2. Cuentas
+// =====================================================================
+const redondear = (valor, decimales) => Math.round(valor * 10 ** decimales) / 10 ** decimales;
+const sumar = (a, b) => a.map((valor, i) => valor + b[i]);
+const escalar = (vector, factor) => vector.map(valor => valor * factor);
+const productoPunto = (a, b) => a.reduce((total, valor, i) => total + valor * b[i], 0);
+const promedio = vector => vector.reduce((total, valor) => total + valor, 0) / vector.length;
+const varianza = vector => promedio(vector.map(valor => (valor - promedio(vector)) ** 2));
+const relu = vector => vector.map(valor => Math.max(0, valor));
+const lineal = (W, x) => W.map(fila => productoPunto(fila, x));        // capa lineal: W por x
+const sumarVectores = vectores => vectores.reduce((total, vector) => sumar(total, vector));
+
+// softmax: un −∞ da exactamente 0.
+function softmax(vector) {
+  const exponenciales = vector.map(Math.exp);
+  const total = exponenciales.reduce((a, b) => a + b);
+  return exponenciales.map(valor => valor / total);
+}
+
+// LayerNorm por vector: media cero y varianza uno.
+function layerNorm(vector) {
+  const media = promedio(vector);
+  const desvio = Math.sqrt(varianza(vector) + 1e-6);
+  return vector.map(valor => (valor - media) / desvio);
+}
+
+// PE(pos, 2i) = sin(pos / 10000^(2i/d))   y   PE(pos, 2i+1) = cos(pos / 10000^(2i/d))
+function encodingPosicional(pos) {
+  const pe = [];
+  for (let dimension = 0; dimension < D; dimension++) {
+    const i = Math.floor(dimension / 2);
+    const angulo = pos / Math.pow(10000, 2 * i / D);
+    pe.push(dimension % 2 === 0 ? Math.sin(angulo) : Math.cos(angulo));
+  }
+  return pe;
+}
+const PE = TOKENS.map((_, pos) => encodingPosicional(pos));
+
+// Q × Kᵀ y Score / √dk de una consulta contra todas las claves, redondeando como en la diapo.
+function calcularScores(q, claves) {
+  const score = claves.map(k => redondear(productoPunto(q, k), 2));
+  return { score, escalado: score.map(s => redondear(s / RAIZ_DK, 3)) };
+}
+
+// softmax, α × V y la suma. "visibles" es cuántos tokens puede ver: los demás se enmascaran con −∞.
+function calcularPesos(escalado, valores, visibles = escalado.length) {
+  const enmascarado = escalado.map((s, j) => j < visibles ? s : -Infinity);
+  const alfa = softmax(enmascarado).map(a => redondear(a, 3));
+  const alfaV = valores.map((v, j) => v.map(valor => redondear(alfa[j] * valor, 3)));
+  return { alfa, alfaV, suma: sumarVectores(alfaV) };
+}
+
+// Self-attention del token i con la tabla de Q, K y V de la diapo.
+// Para "Cuenta" se usan los números de la diapo; los demás tokens hacen la misma cuenta.
+// Con máscara (decoder-only), el token i solo ve los tokens 0 a i.
+function calcularAtencion(i, conMascara) {
+  if (i === 0 && !conMascara) return ATENCION_DE_CUENTA;
+  const { score, escalado } = i === 0 ? ATENCION_DE_CUENTA : calcularScores(Q[i], K);
+  return { score, escalado, ...calcularPesos(escalado, V, conMascara ? i + 1 : TOKENS.length) };
+}
+const ATENCION = TOKENS.map((_, i) => calcularAtencion(i, false));
+const ATENCION_CON_MASCARA = TOKENS.map((_, i) => calcularAtencion(i, true));
+
+// =====================================================================
+// 3. Valores ilustrativos: lo que las diapos no traen
+//    Se calculan de verdad, con pesos chicos y fijos.
+// =====================================================================
+const D_OCULTA = 6;               // la feed-forward expande de 3 a 6 y vuelve a 3
+
+// Matriz de pesos chicos entre -amplitud y +amplitud. Con la misma semilla da siempre la misma matriz:
+// no sale de un modelo entrenado, es un generador simple de números fijos.
+function pesosFijos(filas, columnas, semilla, amplitud) {
+  let estado = semilla;
+  const siguienteNumero = () => {
+    estado = (estado * 9301 + 49297) % 233280;
+    return estado / 233280;                          // entre 0 y 1
+  };
+  const matriz = [];
+  for (let f = 0; f < filas; f++) {
+    matriz.push([]);
+    for (let c = 0; c < columnas; c++) {
+      matriz[f].push(redondear((siguienteNumero() * 2 - 1) * amplitud, 2));
+    }
+  }
+  return matriz;
+}
+
+// Lo que sigue a la atención dentro de una capa: Add & Norm, Feed-Forward y otro Add & Norm.
+// FFN(x) = W2 · ReLU(W1 · x + b1) + b2, con b1 = 0.
+// Con "comoLaDiapo" (primera capa del encoder), "Cuenta" toma la norma de la diapo 32 y b2 se elige
+// para que su salida sea la de la diapo 34. En las demás capas, b2 = 0.
+function terminarCapa(entrada, salidaAtencion, numeroDeCapa, comoLaDiapo = false) {
+  const W1 = pesosFijos(D_OCULTA, D, numeroDeCapa * 10 + 1, 0.8);     // expande
+  const W2 = pesosFijos(D, D_OCULTA, numeroDeCapa * 10 + 2, 0.5);     // proyecta
+  const sumaResidual = entrada.map((x, i) => sumar(x, salidaAtencion[i]));
+  const norma = sumaResidual.map(layerNorm);
+  if (comoLaDiapo) norma[0] = NORMA_DE_CUENTA;
+  const oculta = norma.map(x => relu(lineal(W1, x)));
+  const proyeccion = oculta.map(h => lineal(W2, h));
+  const b2 = comoLaDiapo ? FFN_DE_CUENTA.map((valor, k) => valor - proyeccion[0][k]) : [0, 0, 0];
+  const ffn = proyeccion.map(p => sumar(p, b2));
+  const sumaResidual2 = norma.map((x, i) => sumar(x, ffn[i]));
+  const salida = sumaResidual2.map(layerNorm);
+  return { W1, W2, b2, sumaResidual, norma, oculta, ffn, sumaResidual2, salida };
+}
+
+// Self-attention de las capas 2 a N: cada capa tiene sus propias WQ, WK y WV.
+function atencionConPesos(entrada, numeroDeCapa, conMascara) {
+  const WQ = pesosFijos(D, D, numeroDeCapa * 10 + 3, 0.9);
+  const WK = pesosFijos(D, D, numeroDeCapa * 10 + 4, 0.9);
+  const WV = pesosFijos(D, D, numeroDeCapa * 10 + 5, 0.9);
+  const q = entrada.map(x => lineal(WQ, x));
+  const k = entrada.map(x => lineal(WK, x));
+  const v = entrada.map(x => lineal(WV, x));
+  return entrada.map((_, i) => {
+    const alfa = softmax(k.map((kj, j) => conMascara && j > i ? -Infinity : productoPunto(q[i], kj) / RAIZ_DK));
+    return v.reduce((total, vj, j) => sumar(total, escalar(vj, alfa[j])), [0, 0, 0]);
+  });
+}
+
+// N capas apiladas: la salida de una capa es la entrada de la siguiente.
+function apilarCapas(entrada, salidaPrimeraAtencion, conMascara, comoLaDiapo = false) {
+  const capas = [terminarCapa(entrada, salidaPrimeraAtencion, 1, comoLaDiapo)];
+  for (let n = 2; n <= N_CAPAS; n++) {
+    const anterior = capas[n - 2].salida;
+    capas.push(terminarCapa(anterior, atencionConPesos(anterior, n, conMascara), n));
+  }
+  return capas;
+}
+const CAPAS = apilarCapas(EMBEDDING_CON_PE, ATENCION.map(a => a.suma), false, true);               // encoder
+const CAPAS_DECODER = apilarCapas(EMBEDDING_CON_PE, ATENCION_CON_MASCARA.map(a => a.suma), true);  // decoder-only
+
+// Logits del decoder-only: con ln(p), softmax devuelve justo las probabilidades de la diapo.
+const LOGITS = CANDIDATAS.map(candidata => redondear(Math.log(candidata.p), 2));
+const PROBABILIDAD_RESTO = redondear(1 - CANDIDATAS.reduce((total, candidata) => total + candidata.p, 0), 2);
+
+// ---------- Encoder-decoder ----------
+// Atención con sus propias WQ, WK y WV, guardando cada paso para mostrarlo.
+// Q sale de "consultas"; K y V salen de "memoria". En la self-attention son la misma secuencia;
+// en la cross-attention, la memoria es la salida del encoder.
+function atencionDetallada(consultas, memoria, semilla, conMascara) {
+  const proyectar = (W, vectores) => vectores.map(x => lineal(W, x).map(valor => redondear(valor, 2)));
+  const q = proyectar(pesosFijos(D, D, semilla + 1, 0.9), consultas);
+  const k = proyectar(pesosFijos(D, D, semilla + 2, 0.9), memoria);
+  const v = proyectar(pesosFijos(D, D, semilla + 3, 0.9), memoria);
+  const porToken = q.map((qi, i) => {
+    const { score, escalado } = calcularScores(qi, k);
+    return { score, escalado, ...calcularPesos(escalado, v, conMascara ? i + 1 : k.length) };
+  });
+  return { q, k, v, porToken, salida: porToken.map(token => token.suma) };
+}
+
+const MEMORIA = CAPAS[N_CAPAS - 1].salida;           // salida del encoder: la misma del encoder-only
+const ENTRADA_DEC = EMBEDDING_DEC.map((x, pos) => sumar(x, encodingPosicional(pos)).map(valor => redondear(valor, 2)));
+const SEMILLA_PROPIA = 1000;                         // pesos de la masked self-attention del decoder
+// Pesos de la cross-attention. La semilla está elegida para que el ejemplo se lea como una traducción:
+// "Tell" mira más a "Cuenta" y "a" mira más a "historia".
+const SEMILLA_CRUZADA = 4690;
+
+// Una capa del decoder: masked self-attention, Add & Norm, cross-attention, Add & Norm, feed-forward y Add & Norm.
+function capaDecoder(entrada, n) {
+  const propia = atencionDetallada(entrada, entrada, SEMILLA_PROPIA + n * 10, true);
+  const norma1 = entrada.map((x, i) => layerNorm(sumar(x, propia.salida[i])));
+  const cruzada = atencionDetallada(norma1, MEMORIA, SEMILLA_CRUZADA + n * 10, false);
+  return { propia, norma1, cruzada, ...terminarCapa(norma1, cruzada.salida, 30 + n) };
+}
+const CAPAS_ENC_DEC = [capaDecoder(ENTRADA_DEC, 1)];
+for (let n = 2; n <= N_CAPAS; n++) CAPAS_ENC_DEC.push(capaDecoder(CAPAS_ENC_DEC[n - 2].salida, n));
+
+// =====================================================================
+// 4. Dibujo: colores, formato y actores
+// =====================================================================
+const ANCHO_VISUAL = 1130;
+const COLUMNAS = [272, 508, 744, 980];   // centro horizontal de cada token
+const COLUMNAS_DEC = [272, 508, 744];    // tokens del decoder en el encoder-decoder
+const CENTRO = 626;                      // centro de las columnas
+const X_ROTULO = 150;                    // borde derecho de los rótulos de fila
+const X_CAJA = 164;                      // borde izquierdo de las cajas anchas
+const VALOR_MAXIMO = 2;                  // valor que pinta la celda con el color pleno
+
+const visual = document.getElementById("visual");
+const trazos = document.getElementById("trazos");
+const actores = [];
+
+function formato(valor, decimales = 2) {
+  const texto = valor.toFixed(decimales);
+  return Number(texto) === 0 ? (0).toFixed(decimales) : texto;     // evita "-0.00"
+}
+
+// Azul para los positivos, naranja para los negativos y blanco en el cero.
+function intensidadDeValor(valor) {
+  return Math.sqrt(Math.min(Math.abs(valor) / VALOR_MAXIMO, 1));
+}
+function colorDeValor(valor) {
+  const base = valor >= 0 ? [74, 134, 232] : [230, 145, 56];
+  const canal = c => Math.round(255 + (c - 255) * intensidadDeValor(valor));
+  return `rgb(${canal(base[0])}, ${canal(base[1])}, ${canal(base[2])})`;
+}
+
+function crearActor(clase, html = "") {
+  const actor = document.createElement("div");
+  actor.className = "actor " + clase;
+  actor.innerHTML = html;
+  visual.appendChild(actor);
+  actores.push(actor);
+  return actor;
+}
+
+function crearTira(cantidadDeCeldas = D, clase = "") {
+  return crearActor("tira " + clase, '<span class="celda"></span>'.repeat(cantidadDeCeldas));
+}
+
+// Escribe un valor en una celda: el número adentro y el color según el valor.
+function pintarCelda(celda, valor, decimales = 2) {
+  celda.textContent = formato(valor, decimales);
+  celda.style.backgroundColor = colorDeValor(valor);
+  celda.style.color = intensidadDeValor(valor) > 0.9 ? "#fff" : "#1c2f4f";
+}
+function ponerValores(tira, valores, decimales = 2) {
+  [...tira.children].forEach((celda, c) => pintarCelda(celda, valores[c], decimales));
+}
+
+// Lleva un actor a (x, y). Si estaba oculto, entra desde "desde" en vez de cruzar la pantalla.
+// La x es el centro del actor, salvo que se pida otra ancla.
+function colocar(actor, x, y, opciones = {}) {
+  const ancla = { centro: "-50%", izquierda: "0%", derecha: "-100%" }[opciones.ancla || "centro"];
+  const posicion = (px, py) => `translate(${px}px, ${py}px) translateX(${ancla})`;
+  if (actor.dataset.visible !== "si") {
+    const [x0, y0] = opciones.desde || [x, y - 16];
+    actor.style.transition = "none";
+    actor.style.transform = posicion(x0, y0);
+    actor.getBoundingClientRect();              // el navegador toma la posición inicial
+    actor.style.transition = "";
+  }
+  actor.style.transitionDelay = (opciones.demora || 0) + "ms";
+  actor.style.transform = posicion(x, y);
+  actor.style.opacity = opciones.opacidad ?? 1;
+  actor.dataset.visible = "si";
+  actor.dataset.usado = "si";
+}
+
+function ocultar(actor) {
+  actor.style.transitionDelay = "0ms";
+  actor.style.opacity = 0;
+  actor.dataset.visible = "no";
+}
+
+// Rótulos de fila y notas sueltas: se crean la primera vez que se nombran.
+const rotulos = {};
+function rotulo(nombre, html, y, opciones = {}) {
+  if (!rotulos[nombre]) rotulos[nombre] = crearActor("rotulo");
+  rotulos[nombre].innerHTML = `<span>${html}</span>`;
+  colocar(rotulos[nombre], X_ROTULO, y, { ancla: "derecha", ...opciones });
+}
+const notas = {};
+function nota(nombre, html, x, y, opciones = {}) {
+  if (!notas[nombre]) notas[nombre] = crearActor("nota");
+  notas[nombre].innerHTML = html;
+  colocar(notas[nombre], x, y, opciones);
+}
+
+// Piezas de SVG
+function flecha(x1, y1, x2, y2, demora = 0) {
+  return `<line class="conector aparece" style="--demora: ${demora}s" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#punta)"/>`;
+}
+function divisor(y) {
+  return `<line class="divisor aparece" x1="24" y1="${y}" x2="1106" y2="${y}"/>`;
+}
+
+// Los actores de cada token del prompt
+const fichas = TOKENS.map(token => crearActor("ficha", token));
+const ids = IDS.map(() => crearActor("id"));              // el número depende de la variante
+const principal = TOKENS.map(() => crearTira());           // el vector del token: embedding, después embedding + PE
+const tiraPE = TOKENS.map(() => crearTira());
+const mas = TOKENS.map(() => crearActor("signo", "+"));
+const tiraQ = TOKENS.map(() => crearTira());
+const tiraK = TOKENS.map(() => crearTira());
+const tiraV = TOKENS.map(() => crearTira());
+const chipScore = TOKENS.map(() => crearActor("chip"));
+const chipEscalado = TOKENS.map(() => crearActor("chip"));
+const chipMascara = TOKENS.map(() => crearActor("chip"));
+const chipAlfa = TOKENS.map(() => crearActor("chip alfa"));
+const tiraAlfaV = TOKENS.map(() => crearTira());
+const tiraZ = TOKENS.map(() => crearTira());               // salida de la atención
+const tiraSuma = TOKENS.map(() => crearTira());            // suma residual
+const tiraNorm = TOKENS.map(() => crearTira());            // después de Add & Norm
+const tiraOculta = TOKENS.map(() => crearTira(D_OCULTA, "oculta"));
+const tiraFFN = TOKENS.map(() => crearTira());
+const tiraSalida = TOKENS.map(() => crearTira());          // salida de la capa
+
+// Los actores de cada token del decoder (encoder-decoder)
+const fichasDec = TOKENS_DEC.map(token => crearActor("ficha", token));
+fichasDec[0].classList.add("especial");
+const tiraDecEntrada = TOKENS_DEC.map(() => crearTira());  // embedding + PE
+const tiraDecNorma = TOKENS_DEC.map(() => crearTira());    // después de la masked self-attention y Add & Norm
+const tiraDecQ = TOKENS_DEC.map(() => crearTira());
+const tiraDecSalida = TOKENS_DEC.map(() => crearTira());
+const chipAlfaDec = TOKENS_DEC.map(() => crearActor("chip alfa"));
+const tiraCruzada = crearTira();                           // salida de la cross-attention del token elegido
+
+// Tokens que se van generando (decoder-only y encoder-decoder)
+const fichasNuevas = [0, 1, 2, 3].map(() => crearActor("ficha"));
+
+// Los actores compartidos
+const cajaAtencion = crearActor("caja", "Self-Attention");
+const cajaNorm = crearActor("caja", "LayerNorm");
+const cajaAddNorm = crearActor("caja", "Add & Norm");
+const cajaMascara = crearActor("caja", "Masked Self-Attention + Add & Norm");
+const cajaEncoder = crearActor("caja bloque", "Encoder: N capas, como en el encoder-only");
+const cajaLinear = crearActor("caja", "<span>Linear: W<sub>vocab</sub></span>");
+const cajaSoftmax = crearActor("caja", "softmax");
+const cajaDecoder = crearActor("caja bloque");
+const insignia = crearActor("insignia");
+const leyenda = crearActor("leyenda", "<span>negativo</span><i></i><span>positivo</span>");
+const multihead = crearActor("multihead", `
+  <div class="titulo">Multi-head en BERT-base: 12 heads por capa</div>
+  <div class="fila">${[...Array(12)].map((_, n) => `<div class="head">head ${n + 1}<span>64</span></div>`).join("")}</div>
+  <div class="pie">Cada head calcula la atención en 64 dimensiones: 12 × 64 = 768 = d</div>`);
+const cajaCapa = crearActor("cajaCapa");
+let subcapas = [];
+const pila = crearActor("pila", [...Array(N_CAPAS)].map((_, n) => `<i>capa ${n + 1}</i>`).join(""));
+const usos = crearActor("usos", "<span>Clasificación</span><span>Etiquetado</span><span>Búsqueda semántica</span>");
+const matrizScore = crearActor("matriz");
+const matrizAlfa = crearActor("matriz");
+// W_Q, W_K y W_V de la diapo 24, con lo que dan para "Cuenta".
+const matricesW = [["Q", W_Q, Q[0]], ["K", W_K, K[0]], ["V", W_V, V[0]]].map(([nombre, W, resultado]) => {
+  const matriz = crearActor("proyeccion", `<div class="titulo"><span>W<sub>${nombre}</sub></span></div>
+    <div class="celdas">${'<span class="celda"></span>'.repeat(D * D)}</div>
+    <div class="resultado"><span>${nombre} = [${resultado.map(valor => formato(valor)).join(", ")}]</span></div>`);
+  matriz.querySelectorAll(".celda").forEach((celda, n) => pintarCelda(celda, W[Math.floor(n / D)][n % D], 1));
+  return matriz;
+});
+const logits = crearActor("logits", [...CANDIDATAS.map(c => c.token), "resto"]
+  .map(palabra => `<div><span class="celda"></span>${palabra}</div>`).join(""));
+const barras = crearActor("barras", [...CANDIDATAS, { token: "resto del vocabulario", p: PROBABILIDAD_RESTO }]
+  .map((candidata, n) => {
+    const clase = n === 0 ? "primera" : n === CANDIDATAS.length ? "resto" : "";
+    return `<span class="palabra ${clase}">${candidata.token}</span><span class="riel ${clase}"><i></i></span><span class="valor">${formato(candidata.p, 2)}</span>`;
+  }).join(""));
+
+// =====================================================================
+// 5. Estado y temporizadores
+// =====================================================================
+const DURACION_NORMAL = 3400;     // milisegundos por escena al reproducir
+let variante = null;              // la variante elegida y sus pasos
+let PASOS = [];
+let escenas = [];
+let escenaActual = 0;
+let pasoAnterior = null;
+let tokenElegido = 0;             // token que mira a los demás en los pasos de atención
+let reproduciendo = false;
+let centrosDeLaFrase = COLUMNAS;  // dónde va cada palabra cuando la frase todavía está entera
+let ultimaClaveDeArcos = null;    // para no repetir el trazo de los arcos entre escenas
+let hayArcosEnLaEscena = false;
+let temporizadores = [];
+let temporizadorDeAvance = null;
+
+function despues(milisegundos, accion) {
+  temporizadores.push(setTimeout(accion, milisegundos));
+}
+function cancelarTemporizadores() {
+  temporizadores.forEach(clearTimeout);
+  temporizadores = [];
+  clearTimeout(temporizadorDeAvance);
+}
+
+// =====================================================================
+// 6. Piezas comunes de las escenas
+// =====================================================================
+function fichasEn(y, lista = fichas, columnas = COLUMNAS, opciones = {}) {
+  lista.forEach((ficha, i) => colocar(ficha, columnas[i], y, typeof opciones === "function" ? opciones(i) : opciones));
+}
+function idsEn(y) {
+  ids.forEach((id, i) => {
+    id.innerHTML = `ID <b>${variante.ids[i]}</b>`;
+    colocar(id, COLUMNAS[i], y, { desde: [COLUMNAS[i], y - 24], demora: i * 120 });
+  });
+}
+function mostrarLeyenda() {
+  colocar(leyenda, 24, 688, { ancla: "izquierda" });
+}
+const INSIGNIA_DE_CUENTA = '"Cuenta" como en la diapo; el resto, ilustrativo';
+function mostrarInsignia(texto = "valores ilustrativos") {
+  insignia.textContent = texto;
+  colocar(insignia, 1108, 678, { ancla: "derecha" });
+}
+
+// Ancho de una ficha con ese texto (se mide en una ficha oculta que no se anima).
+const medidorFicha = document.getElementById("medidorFicha");
+function anchoDeFicha(texto) {
+  medidorFicha.textContent = texto;
+  return medidorFicha.offsetWidth;
+}
+
+// Pone fichas una al lado de la otra, centradas. Devuelve el centro de cada una y el borde derecho.
+function fichasEnFila(lista, y, opciones = {}, separacion = 22, centro = CENTRO) {
+  const anchos = lista.map(ficha => anchoDeFicha(ficha.textContent));
+  const total = anchos.reduce((a, b) => a + b, 0) + separacion * (lista.length - 1);
+  let izquierda = centro - total / 2;
+  const centros = lista.map((ficha, n) => {
+    const centro = izquierda + anchos[n] / 2;
+    colocar(ficha, centro, y, typeof opciones === "function" ? opciones(n) : opciones);
+    izquierda += anchos[n] + separacion;
+    return centro;
+  });
+  return { centros, derecha: izquierda - separacion };
+}
+
+// Una ficha de las que se generan: texto y estilo.
+function prepararFicha(ficha, texto, clase = "") {
+  ficha.textContent = texto;
+  ficha.classList.remove("especial", "fantasma");
+  if (clase) ficha.classList.add(clase);
+}
+
+// Los arcos se trazan con animación solo la primera vez que aparecen.
+function arcosAnimados(clave) {
+  const animar = clave !== ultimaClaveDeArcos;
+  ultimaClaveDeArcos = clave;
+  hayArcosEnLaEscena = true;
+  return animar;
+}
+
+// En el ejemplo del encoder los pesos α van de 0.236 a 0.266. Este grosor amplifica esa diferencia
+// para que se vea; el número que se escribe es siempre el valor real.
+function grosorDeAlfa(alfa) {
+  return Math.max(2, 2 + (alfa - 0.23) * 300);
+}
+// Con máscara o en la cross-attention los pesos van de 0 a 1: grosor proporcional.
+function grosorLineal(alfa) {
+  return 2 + 14 * alfa;
+}
+
+// Arcos desde el token elegido hacia los demás y un rulo sobre sí mismo.
+// Un token enmascarado (α = 0) no recibe arco.
+function dibujarArcos(columnas, elegido, alfas, yBase, grosor, animar) {
+  const desde = columnas[elegido];
+  const alturas = [0, 36, 68, 98];                   // alto del arco según la distancia entre tokens
+  const salidas = [0, 44, 34, 24];                   // de qué punto de la ficha sale, para que no se crucen
+  const clase = animar ? "arco trazo" : "arco";
+  let arcos = "", valores = "";
+  alfas.forEach((alfa, j) => {
+    if (alfa === 0) return;
+    const hasta = columnas[j];
+    const distancia = Math.abs(j - elegido);
+    let xValor, yValor;
+    if (distancia === 0) {                           // el token también se mira a sí mismo
+      arcos += `<circle class="${clase}" cx="${desde}" cy="${yBase - 15}" r="15" stroke-width="${grosor(alfa)}" pathLength="1"/>`;
+      xValor = desde;
+      yValor = yBase - 54;
+    } else {                                         // medio óvalo hasta el otro token
+      const sentido = hasta > desde ? 1 : -1;
+      const inicio = desde + sentido * salidas[distancia];
+      const radioX = Math.abs(hasta - inicio) / 2;
+      const radioY = alturas[distancia];
+      arcos += `<path class="${clase}" d="M ${inicio} ${yBase} A ${radioX} ${radioY} 0 0 ${sentido === 1 ? 1 : 0} ${hasta} ${yBase}" stroke-width="${grosor(alfa)}" pathLength="1"/>`;
+      xValor = (inicio + hasta) / 2 + sentido * radioX * 0.64;
+      yValor = yBase - radioY * 0.77;
+    }
+    valores += `<g class="valorArco ${animar ? "aparece" : ""}" style="--demora: .6s">
+      <rect x="${xValor - 35}" y="${yValor - 14}" width="70" height="28" rx="14"/>
+      <text x="${xValor}" y="${yValor + 1}">${formato(alfa, 3)}</text></g>`;
+  });
+  return arcos + valores;
+}
+
+// Cross-attention: líneas desde el token del decoder hasta cada token del encoder, con el grosor según α.
+function dibujarAbanico(xDesde, yDesde, yHasta, alfas, animar) {
+  return alfas.map((alfa, j) => `<line class="arco ${animar ? "trazo" : ""}" x1="${xDesde}" y1="${yDesde}" x2="${COLUMNAS[j]}" y2="${yHasta}" stroke-width="${grosorLineal(alfa)}" pathLength="1"/>`).join("");
+}
+
+// =====================================================================
+// 7. Escenas del encoder-only (y de los primeros pasos del decoder-only)
+// =====================================================================
+
+// ---------- Tokenización ----------
+function escenaTokenizacion(fase) {
+  if (fase === 1) {                                  // la frase entera
+    fichas.forEach((ficha, i) => {
+      ficha.classList.add("texto");
+      colocar(ficha, centrosDeLaFrase[i], 250);
+    });
+    return;
+  }
+  fichasEn(270);                                     // la frase partida en fichas
+  if (fase === 3) idsEn(346);                        // y sus IDs
+}
+
+// ---------- Embeddings ----------
+function escenaEmbeddings() {
+  const Y = { fichas: 150, ids: 220, vector: 316 };
+  fichasEn(Y.fichas);
+  idsEn(Y.ids);
+  rotulo("principal", "Embedding", Y.vector);
+  mostrarLeyenda();
+  let svg = "";
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    ponerValores(principal[i], EMBEDDING[i]);
+    colocar(principal[i], x, Y.vector, { desde: [x, Y.fichas], demora: i * 150 });   // el vector baja de la ficha
+    svg += flecha(x, Y.ids + 34, x, Y.vector - 6, 0.3 + i * 0.15);
+  });
+  trazos.innerHTML = svg;
+}
+
+// ---------- Encoding posicional ----------
+function escenaPosicional(fase) {
+  const Y = { fichas: 150, ids: 220, vector: 316, mas: 370, pe: 416, pos: 464 };
+  fichasEn(Y.fichas);
+  idsEn(Y.ids);
+  mostrarLeyenda();
+  let svg = "";
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    ponerValores(principal[i], EMBEDDING[i]);
+    ponerValores(tiraPE[i], PE[i]);
+    colocar(principal[i], x, Y.vector);
+    svg += flecha(x, Y.ids + 34, x, Y.vector - 6);
+    if (fase === 1) {                                // aparece el PE de cada posición
+      colocar(mas[i], x, Y.mas, { demora: 300 + i * 120 });
+      colocar(tiraPE[i], x, Y.pe, { desde: [x, Y.pe + 40], demora: i * 120 });
+      nota("pos" + i, `pos = ${i}`, x, Y.pos, { demora: i * 120 });
+    } else {                                         // el PE sube y se suma al embedding
+      colocar(tiraPE[i], x, Y.vector, { opacidad: 0, desde: [x, Y.pe] });
+      despues(650, () => {
+        ponerValores(principal[i], EMBEDDING_CON_PE[i]);
+        principal[i].classList.add("pulso");
+      });
+    }
+  });
+  rotulo("principal", fase === 1 ? "Embedding" : "Embedding + PE", Y.vector);
+  if (fase === 1) rotulo("pe", "PE", Y.pe);
+  trazos.innerHTML = svg;
+}
+
+// ---------- Self-Attention ----------
+// La escena 2 muestra W_Q, W_K y W_V de la diapo 24, solo para "Cuenta".
+// Las demás siguen como antes: 1 es Q, K y V; 3 el score; ...; 8 el multi-head.
+function escenaAtencion(numeroDeEscena) {
+  const Y = { fichas: 118, x: 184, q: 244, k: 288, v: 332, score: 390, escalado: 430, alfa: 470, alfaV: 518, suma: 600, matrices: 400 };
+  const conMatrices = numeroDeEscena === 2;
+  const fase = numeroDeEscena <= 2 ? 1 : numeroDeEscena - 1;
+  const elegido = conMatrices ? 0 : tokenElegido;
+  const atencion = ATENCION[elegido];
+  const tenue = 0.22;
+  const comparaQyK = fase >= 2 && fase <= 4;         // fases del score, el escalado y el softmax
+  const usaV = fase === 5 || fase === 6;             // fases de α × V y de la suma
+  let svg = "";
+
+  fichasEn(Y.fichas);
+  fichas.forEach((ficha, i) => {
+    ficha.classList.toggle("clicable", !conMatrices);
+    ficha.classList.toggle("elegida", (fase >= 2 || conMatrices) && i === elegido);
+  });
+  if (conMatrices) {                                 // x × W de "Cuenta": los demás tokens quedan tenues
+    matricesW.forEach((matriz, n) => colocar(matriz, [300, 626, 952][n], Y.matrices, { demora: n * 150 }));
+    [principal, tiraQ, tiraK, tiraV].forEach(tiras => tiras[0].classList.add("resaltada"));
+  }
+  mostrarLeyenda();
+  rotulo("principal", "Embedding + PE", Y.x);
+  rotulo("q", "W<sub>Q</sub> → Q", Y.q);
+  rotulo("k", "W<sub>K</sub> → K", Y.k);
+  rotulo("v", "W<sub>V</sub> → V", Y.v);
+  if (fase >= 2 && fase <= 6) rotulo("score", "Q × K<sup>T</sup>", Y.score - 3);
+  if (fase >= 3 && fase <= 6) rotulo("escalado", 'Score / <span class="raiz">√</span>d<sub>k</sub>', Y.escalado - 3);
+  if (fase >= 4 && fase <= 6) rotulo("alfa", "softmax: α", Y.alfa - 3);
+  if (usaV) rotulo("alfaV", "α × V", Y.alfaV);
+  if (fase >= 6) rotulo("z", "Suma", Y.suma);
+
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    const entrada = fase === 1 ? i * 60 : 0;         // en la primera fase Q, K y V salen del vector de a uno
+    const otroToken = conMatrices && i !== 0;
+    ponerValores(principal[i], EMBEDDING_CON_PE[i]);
+    ponerValores(tiraQ[i], Q[i]);
+    ponerValores(tiraK[i], K[i]);
+    ponerValores(tiraV[i], V[i]);
+    colocar(principal[i], x, Y.x, { opacidad: otroToken ? tenue : 1 });
+    colocar(tiraQ[i], x, Y.q, { desde: [x, Y.x], demora: entrada, opacidad: otroToken || usaV || (comparaQyK && i !== elegido) ? tenue : 1 });
+    colocar(tiraK[i], x, Y.k, { desde: [x, Y.x], demora: entrada + 150, opacidad: otroToken || usaV ? tenue : 1 });
+    colocar(tiraV[i], x, Y.v, { desde: [x, Y.x], demora: entrada + 300, opacidad: otroToken || comparaQyK ? tenue : 1 });
+    if (comparaQyK && i === elegido) tiraQ[i].classList.add("resaltada");
+
+    if (fase >= 2 && fase <= 6) {                    // Q × Kᵀ
+      chipScore[i].textContent = formato(atencion.score[i], 2);
+      colocar(chipScore[i], x, Y.score, { demora: i * 100 });
+    }
+    if (fase >= 3 && fase <= 6) {                    // Score / √dk
+      chipEscalado[i].textContent = formato(atencion.escalado[i], 3);
+      colocar(chipEscalado[i], x, Y.escalado, { demora: i * 100 });
+    }
+    if (fase >= 4 && fase <= 6) {                    // softmax: pesos α
+      chipAlfa[i].textContent = formato(atencion.alfa[i], 3);
+      colocar(chipAlfa[i], x, Y.alfa, { demora: i * 100 });
+    }
+    if (usaV) {                                      // α × V
+      ponerValores(tiraAlfaV[i], atencion.alfaV[i], 3);
+      colocar(tiraAlfaV[i], x, Y.alfaV, { desde: [x, Y.v], demora: i * 120 });
+    }
+    if (fase === 6) {                                // los cuatro α × V se suman
+      svg += `<line class="conector aparece" x1="${x}" y1="${Y.alfaV + 42}" x2="${x}" y2="${Y.alfaV + 56}"/>`;
+      if (i > 0) svg += `<text class="signoSuma aparece" x="${x - 118}" y="${Y.alfaV + 21}">+</text>`;
+    }
+  });
+  if (fase === 6) {
+    svg += `<line class="conector aparece" x1="${COLUMNAS[0]}" y1="${Y.alfaV + 56}" x2="${COLUMNAS[3]}" y2="${Y.alfaV + 56}"/>`;
+    svg += flecha(COLUMNAS[elegido], Y.alfaV + 56, COLUMNAS[elegido], Y.suma - 4, 0.2);
+  }
+
+  if (fase >= 6) {                                   // el embedding contextualizado del token elegido
+    const x = COLUMNAS[elegido];
+    ponerValores(tiraZ[elegido], atencion.suma, 3);
+    colocar(tiraZ[elegido], x, Y.suma, { desde: [x, Y.alfaV], demora: 300 });
+    nota("contextualizado", `Embedding contextualizado de "<b>${TOKENS[elegido]}</b>"`, Math.min(Math.max(x, 200), 930), Y.suma + 48, { demora: 300 });
+  }
+  if (fase === 7) colocar(multihead, X_CAJA, 392, { ancla: "izquierda" });
+  if (fase >= 4) svg += dibujarArcos(COLUMNAS, elegido, atencion.alfa, Y.fichas - 6, grosorDeAlfa, arcosAnimados("encoder-" + elegido));
+  trazos.innerHTML = svg;
+}
+
+// ---------- Add & Norm ----------
+function textoDeEstadistica(vector, decimales) {
+  return `μ = ${formato(promedio(vector), decimales)}, σ = ${formato(Math.sqrt(varianza(vector)), decimales)}`;
+}
+
+// Camino de la conexión residual: sale por la derecha del vector, baja y termina en (xFinal, yFinal).
+function caminoResidual(x, yInicio, yFinal, xFinal) {
+  const giro = xFinal === undefined ? "" : ` q 0 10 -10 10 H ${xFinal}`;
+  const yRecta = xFinal === undefined ? yFinal : yFinal - 10;
+  return `<path class="conector residual aparece" marker-end="url(#puntaAzul)" d="M ${x + 102} ${yInicio} h 6 q 10 0 10 10 V ${yRecta}${giro}"/>`;
+}
+
+function escenaAddNorm(fase) {
+  const Y = { fichas: 24, x: 104, atencion: 172, z: 240, mas: 304, suma: 366, norm: 440, salida: 510 };
+  const capa = CAPAS[0];
+  let svg = "";
+
+  fichasEn(Y.fichas);
+  mostrarLeyenda();
+  mostrarInsignia(INSIGNIA_DE_CUENTA);
+  rotulo("principal", "Embedding + PE", Y.x);
+  rotulo("z", "Salida de la atención", Y.z);
+  rotulo("suma", "Suma residual", Y.suma);
+  colocar(cajaAtencion, X_CAJA, Y.atencion, { ancla: "izquierda" });
+  if (fase === 2) {
+    colocar(cajaNorm, X_CAJA, Y.norm, { ancla: "izquierda" });
+    rotulo("norm", "Add & Norm", Y.salida, { demora: 200 });
+  }
+
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    ponerValores(principal[i], EMBEDDING_CON_PE[i]);
+    ponerValores(tiraZ[i], ATENCION[i].suma, 3);
+    ponerValores(tiraSuma[i], capa.sumaResidual[i], 3);
+    colocar(principal[i], x, Y.x);
+    colocar(tiraZ[i], x, Y.z, { desde: [x, Y.atencion] });
+    colocar(mas[i], x, Y.mas);
+    colocar(tiraSuma[i], x, Y.suma, { desde: [x, Y.mas], demora: 500 });
+    svg += flecha(x, Y.x + 42, x, Y.atencion - 3) + flecha(x, Y.atencion + 42, x, Y.z - 3);
+    svg += flecha(x, Y.z + 42, x, Y.mas - 3) + flecha(x, Y.mas + 34, x, Y.suma - 3);
+    svg += caminoResidual(x, Y.x + 20, Y.mas + 16, x + 20);
+
+    if (fase === 2) {                                // LayerNorm: primero llega la suma, después se normaliza
+      ponerValores(tiraNorm[i], capa.sumaResidual[i], 3);
+      colocar(tiraNorm[i], x, Y.salida, { desde: [x, Y.suma], demora: 200 });
+      nota("estadistica" + i, textoDeEstadistica(capa.sumaResidual[i], 3), x, Y.salida + 46, { demora: 200 });
+      svg += flecha(x, Y.suma + 42, x, Y.norm - 3) + flecha(x, Y.norm + 42, x, Y.salida - 3);
+      despues(1500, () => {
+        ponerValores(tiraNorm[i], capa.norma[i], 3);
+        tiraNorm[i].classList.add("pulso");
+        notas["estadistica" + i].innerHTML = textoDeEstadistica(capa.norma[i], 2);
+      });
+    }
+  });
+  trazos.innerHTML = svg;
+  return fase === 2 ? 4600 : DURACION_NORMAL;
+}
+
+// ---------- Feed-Forward ----------
+// Una línea por cada peso: azul si es positivo, naranja si es negativo y más gruesa si pesa más.
+function lineasDePesos(W, xEntradas, yEntrada, xSalidas, ySalida) {
+  let svg = "";
+  W.forEach((fila, salida) => fila.forEach((peso, entrada) => {
+    const color = peso >= 0 ? "#4a86e8" : "#e69138";
+    svg += `<line class="peso aparece" x1="${xEntradas[entrada]}" y1="${yEntrada}" x2="${xSalidas[salida]}" y2="${ySalida}" stroke="${color}" stroke-width="${0.6 + 2.8 * Math.abs(peso)}"/>`;
+  }));
+  return svg;
+}
+
+function escenaFeedForward(fase) {
+  const Y = { fichas: 24, entrada: 104, oculta: 222, ffn: 338, caja: 422, salida: 496 };
+  const capa = CAPAS[0];
+  let svg = "";
+
+  fichasEn(Y.fichas);
+  mostrarLeyenda();
+  mostrarInsignia(INSIGNIA_DE_CUENTA);
+  rotulo("norm", "Add & Norm", Y.entrada);
+  rotulo("oculta", "Linear + ReLU: expande", Y.oculta);
+  if (fase >= 2) rotulo("ffn", "Linear: proyecta", Y.ffn);
+  if (fase === 3) {
+    colocar(cajaAddNorm, X_CAJA, Y.caja, { ancla: "izquierda" });
+    rotulo("salida", "Salida de la capa 1", Y.salida, { demora: 300 });
+  }
+
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    const xDeTres = [x - 68, x, x + 68];                                   // centros de las 3 celdas
+    const xDeSeis = [...Array(D_OCULTA)].map((_, h) => x + (h - 2.5) * 35); // centros de las 6 celdas
+    ponerValores(tiraNorm[i], capa.norma[i], 3);
+    ponerValores(tiraOculta[i], capa.oculta[i], 1);
+    colocar(tiraNorm[i], x, Y.entrada);
+    colocar(tiraOculta[i], x, Y.oculta, { desde: [x, Y.entrada], demora: 150 });
+    svg += lineasDePesos(capa.W1, xDeTres, Y.entrada + 42, xDeSeis, Y.oculta - 2);
+    if (fase >= 2) {
+      ponerValores(tiraFFN[i], capa.ffn[i], 3);
+      colocar(tiraFFN[i], x, Y.ffn, { desde: [x, Y.oculta], demora: 150 });
+      svg += lineasDePesos(capa.W2, xDeSeis, Y.oculta + 40, xDeTres, Y.ffn - 2);
+    }
+    if (fase === 3) {
+      ponerValores(tiraSalida[i], capa.salida[i], 3);
+      colocar(tiraSalida[i], x, Y.salida, { desde: [x, Y.caja], demora: 300 });
+      svg += flecha(x, Y.ffn + 42, x, Y.caja - 3) + flecha(x, Y.caja + 42, x, Y.salida - 3);
+      svg += caminoResidual(x, Y.entrada + 20, Y.caja - 3);
+    }
+  });
+  trazos.innerHTML = svg;
+}
+
+// ---------- Capas apiladas (sirve para las tres variantes) ----------
+function armarCajaCapa(nombres, compacta) {
+  const clave = nombres.join("|");
+  if (cajaCapa.dataset.clave === clave) return;
+  cajaCapa.dataset.clave = clave;
+  cajaCapa.classList.toggle("compacta", Boolean(compacta));
+  cajaCapa.innerHTML = `<div class="contador">Capa <b>1</b> de ${N_CAPAS}</div>` +
+    nombres.map(nombre => `<div class="subcapa">${nombre}</div>`).join("");
+  subcapas = [...cajaCapa.querySelectorAll(".subcapa")];
+}
+
+function marcarCapa(numero) {
+  cajaCapa.querySelector(".contador b").textContent = numero;
+  [...pila.children].forEach((item, n) => {
+    item.classList.toggle("hecha", n + 1 < numero);
+    item.classList.toggle("actual", n + 1 === numero);
+  });
+}
+
+function escenaCapasDe(config, fase) {
+  const Y = { fichas: 24, entrada: 100, capa: 164 };
+  armarCajaCapa(config.subcapas, config.compacta);
+  const ySalida = config.ySalida || Y.capa + cajaCapa.offsetHeight + 36;
+  const xDerecha = config.columnas[config.columnas.length - 1] + 100;    // borde derecho de la última tira
+  let svg = "";
+  mostrarLeyenda();
+  mostrarInsignia();
+
+  fichasEn(Y.fichas, config.fichas, config.columnas);
+  rotulo("principal", "Entrada de la capa", Y.entrada);
+  rotulo("salida", "Salida de la capa", ySalida);
+  colocar(cajaCapa, X_CAJA, Y.capa, { ancla: "izquierda" });
+  colocar(pila, 40, Y.capa + 30, { ancla: "izquierda" });
+  marcarCapa(1);
+  config.fichas.forEach((_, i) => {
+    const x = config.columnas[i];
+    ponerValores(config.tirasEntrada[i], config.entrada[i]);
+    ponerValores(config.tirasSalida[i], config.capas[0].salida[i]);
+    colocar(config.tirasEntrada[i], x, Y.entrada);
+    colocar(config.tirasSalida[i], x, ySalida);
+    svg += flecha(x, Y.entrada + 42, x, Y.capa - 3) + flecha(x, ySalida - 22, x, ySalida - 3);
+  });
+
+  let duracion = DURACION_NORMAL;
+  if (fase === 2) {                                  // capas 2 a N: la salida de una es la entrada de la siguiente
+    const periodo = 1600;
+    const ritmo = 800 / subcapas.length;             // cuánto se enciende cada subcapa
+    svg += `<path class="conector residual aparece" marker-end="url(#puntaAzul)" d="M ${xDerecha + 4} ${ySalida + 20} H 1096 q 10 0 10 -10 V ${Y.entrada + 30} q 0 -10 -10 -10 H ${xDerecha + 4}"/>`;
+    for (let n = 2; n <= N_CAPAS; n++) {
+      const inicio = 900 + (n - 2) * periodo;
+      despues(inicio, () => {
+        marcarCapa(n);
+        config.fichas.forEach((_, i) => ponerValores(config.tirasEntrada[i], config.capas[n - 2].salida[i]));
+      });
+      subcapas.forEach((subcapa, s) => {
+        despues(inicio + 250 + s * ritmo, () => {
+          subcapas.forEach(otra => otra.classList.toggle("encendida", otra === subcapa));
+        });
+      });
+      despues(inicio + 1100, () => {
+        subcapas.forEach(subcapa => subcapa.classList.remove("encendida"));
+        config.fichas.forEach((_, i) => ponerValores(config.tirasSalida[i], config.capas[n - 1].salida[i]));
+      });
+    }
+    duracion = 900 + (N_CAPAS - 1) * periodo + 1600;
+  }
+  trazos.innerHTML = svg;
+  return duracion;
+}
+
+// La última escena del encoder-only: la salida, lista para usarse.
+function escenaCapasEncoder(fase) {
+  if (fase !== 3) return escenaCapasDe(CONFIG_CAPAS.encoder, fase);
+  const Y = { fichas: 120, vector: 232, listo: 340, usos: 384 };
+  const ultima = CAPAS[N_CAPAS - 1];
+  let svg = "";
+  mostrarLeyenda();
+  mostrarInsignia();
+  fichasEn(Y.fichas);
+  rotulo("salida", "Embedding contextualizado", Y.vector);
+  TOKENS.forEach((_, i) => {
+    ponerValores(tiraSalida[i], ultima.salida[i]);
+    colocar(tiraSalida[i], COLUMNAS[i], Y.vector);
+    svg += flecha(COLUMNAS[i], Y.fichas + 60, COLUMNAS[i], Y.vector - 5);
+  });
+  nota("listo", "listo para", 626, Y.listo, { demora: 300 });
+  colocar(usos, 626, Y.usos, { demora: 500 });
+  trazos.innerHTML = svg;
+}
+
+// =====================================================================
+// 8. Escenas del decoder-only
+// =====================================================================
+
+// Matriz de 4 × 4: una fila por token que mira (Q) y una columna por token mirado (K).
+function llenarMatriz(matriz, titulo, filas, elegido, textoBloqueado) {
+  let html = `<div class="titulo">${titulo}</div><span></span>`;
+  html += TOKENS.map(token => `<span class="cabecera">${token}</span>`).join("");
+  filas.forEach((fila, i) => {
+    const marca = i === elegido ? " elegida" : "";
+    html += `<span class="cabecera fila${marca}">${TOKENS[i]}</span>`;
+    fila.forEach((valor, j) => {
+      if (j > i) html += `<span class="valor bloqueada${marca}">${textoBloqueado}</span>`;
+      else html += `<span class="valor${marca}" style="background-color: ${colorDeValor(valor)}">${formato(valor, 3)}</span>`;
+    });
+  });
+  matriz.innerHTML = html;
+}
+
+// ---------- Masked self-attention ----------
+function escenaAtencionEnmascarada(fase) {
+  const Y = { fichas: 118, x: 184, q: 236, k: 280, v: 324, score: 378, escalado: 418, mascara: 458, alfa: 498, alfaV: 544, suma: 620 };
+  const elegido = tokenElegido;
+  const atencion = ATENCION_CON_MASCARA[elegido];
+  const tenue = 0.22;
+  const comparaQyK = fase >= 2 && fase <= 4;
+  const usaV = fase === 5;
+  let svg = "";
+
+  fichasEn(Y.fichas);
+  fichas.forEach((ficha, i) => {
+    ficha.classList.add("clicable");
+    ficha.classList.toggle("elegida", fase >= 2 && i === elegido);
+  });
+  mostrarLeyenda();
+
+  if (fase === 6) {                                  // la máscara completa, para los cuatro tokens
+    llenarMatriz(matrizScore, 'Score / <span class="raiz">√</span>d<sub>k</sub> con la máscara', ATENCION_CON_MASCARA.map(a => a.escalado), elegido, "−∞");
+    llenarMatriz(matrizAlfa, "softmax: α", ATENCION_CON_MASCARA.map(a => a.alfa), elegido, "0");
+    colocar(matrizScore, 80, 236, { ancla: "izquierda" });
+    colocar(matrizAlfa, 620, 236, { ancla: "izquierda", demora: 250 });
+    svg += flecha(530, 398, 610, 398) + `<text class="textoFlecha" x="570" y="384">softmax</text>`;
+    nota("lecturaMatriz", "Cada fila es el token que mira (Q) y cada columna, el token mirado (K).", 570, 548, { demora: 400 });
+    trazos.innerHTML = svg;
+    return;
+  }
+
+  rotulo("principal", "Embedding + PE", Y.x);
+  rotulo("q", "W<sub>Q</sub> → Q", Y.q);
+  rotulo("k", "W<sub>K</sub> → K", Y.k);
+  rotulo("v", "W<sub>V</sub> → V", Y.v);
+  if (fase >= 2) {
+    rotulo("score", "Q × K<sup>T</sup>", Y.score - 3);
+    rotulo("escalado", 'Score / <span class="raiz">√</span>d<sub>k</sub>', Y.escalado - 3);
+  }
+  if (fase >= 3) rotulo("mascara", "Máscara", Y.mascara - 3);
+  if (fase >= 4) rotulo("alfa", "softmax: α", Y.alfa - 3);
+  if (usaV) {
+    rotulo("alfaV", "α × V", Y.alfaV);
+    rotulo("z", "Suma", Y.suma);
+  }
+
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    const visible = i <= elegido;                    // el token elegido solo ve los anteriores y a sí mismo
+    const entrada = fase === 1 ? i * 60 : 0;
+    ponerValores(principal[i], EMBEDDING_CON_PE[i]);
+    ponerValores(tiraQ[i], Q[i]);
+    ponerValores(tiraK[i], K[i]);
+    ponerValores(tiraV[i], V[i]);
+    colocar(principal[i], x, Y.x);
+    colocar(tiraQ[i], x, Y.q, { desde: [x, Y.x], demora: entrada, opacidad: usaV || (comparaQyK && i !== elegido) ? tenue : 1 });
+    colocar(tiraK[i], x, Y.k, { desde: [x, Y.x], demora: entrada + 150, opacidad: usaV ? tenue : 1 });
+    colocar(tiraV[i], x, Y.v, { desde: [x, Y.x], demora: entrada + 300, opacidad: comparaQyK ? tenue : 1 });
+    tiraQ[i].classList.toggle("resaltada", comparaQyK && i === elegido);
+
+    if (fase >= 2) {                                 // Q × Kᵀ y Score / √dk
+      chipScore[i].textContent = formato(atencion.score[i], 2);
+      chipEscalado[i].textContent = formato(atencion.escalado[i], 3);
+      colocar(chipScore[i], x, Y.score, { demora: i * 100 });
+      colocar(chipEscalado[i], x, Y.escalado, { demora: i * 100 });
+    }
+    if (fase >= 3) {                                 // la máscara: −∞ para los que vienen después
+      chipMascara[i].textContent = visible ? formato(atencion.escalado[i], 3) : "−∞";
+      chipMascara[i].classList.toggle("bloqueado", !visible);
+      colocar(chipMascara[i], x, Y.mascara, { demora: i * 100 });
+    }
+    if (fase >= 4) {                                 // softmax: los −∞ quedan en 0
+      chipAlfa[i].textContent = visible ? formato(atencion.alfa[i], 3) : "0";
+      chipAlfa[i].classList.toggle("bloqueado", !visible);
+      colocar(chipAlfa[i], x, Y.alfa, { demora: i * 100 });
+    }
+    if (usaV) {                                      // α × V
+      ponerValores(tiraAlfaV[i], atencion.alfaV[i], 3);
+      colocar(tiraAlfaV[i], x, Y.alfaV, { desde: [x, Y.v], demora: i * 120, opacidad: visible ? 1 : 0.35 });
+      svg += `<line class="conector aparece" x1="${x}" y1="${Y.alfaV + 42}" x2="${x}" y2="${Y.alfaV + 56}"/>`;
+      if (i > 0) svg += `<text class="signoSuma aparece" x="${x - 118}" y="${Y.alfaV + 21}">+</text>`;
+    }
+  });
+
+  if (usaV) {                                        // la salida de la atención del token elegido
+    const x = COLUMNAS[elegido];
+    svg += `<line class="conector aparece" x1="${COLUMNAS[0]}" y1="${Y.alfaV + 56}" x2="${COLUMNAS[3]}" y2="${Y.alfaV + 56}"/>`;
+    svg += flecha(x, Y.alfaV + 56, x, Y.suma - 4, 0.2);
+    ponerValores(tiraZ[elegido], atencion.suma, 3);
+    colocar(tiraZ[elegido], x, Y.suma, { desde: [x, Y.alfaV], demora: 300 });
+    nota("contextualizado", `Salida de la atención de "<b>${TOKENS[elegido]}</b>"`, Math.min(Math.max(x, 200), 930), Y.suma + 46, { demora: 300 });
+  }
+  if (fase >= 4) svg += dibujarArcos(COLUMNAS, elegido, atencion.alfa, Y.fichas - 6, grosorLineal, arcosAnimados("mascara-" + elegido));
+  trazos.innerHTML = svg;
+}
+
+// ---------- Linear y softmax ----------
+function llenarLogits() {
+  const celdas = logits.querySelectorAll(".celda");
+  LOGITS.forEach((valor, n) => pintarCelda(celdas[n], valor));
+  celdas[LOGITS.length].textContent = "…";
+  celdas[LOGITS.length].classList.add("resto");
+}
+
+// Barras de probabilidad: crecen desde cero la primera vez que aparecen.
+function mostrarBarras(x, y) {
+  const rieles = [...barras.querySelectorAll(".riel i")];
+  const probabilidades = [...CANDIDATAS.map(candidata => candidata.p), PROBABILIDAD_RESTO];
+  const crecer = () => rieles.forEach((riel, n) => { riel.style.width = probabilidades[n] * 640 + "px"; });
+  if (barras.dataset.visible !== "si") {
+    rieles.forEach(riel => {
+      riel.style.transition = "none";
+      riel.style.width = "0px";
+      riel.getBoundingClientRect();
+      riel.style.transition = "";
+    });
+    despues(150, crecer);
+  } else {
+    crecer();
+  }
+  colocar(barras, x, y, { ancla: "izquierda" });
+}
+
+function escenaLinear(fase) {
+  const Y = { fichas: 30, salida: 100, linear: 178, logits: 246, softmax: 352, barras: 420 };
+  const ultimas = CAPAS_DECODER[N_CAPAS - 1].salida;
+  const ultimo = TOKENS.length - 1;
+  const xUltimo = COLUMNAS[ultimo];
+  let svg = "";
+
+  mostrarLeyenda();
+  mostrarInsignia("vectores y logits: valores ilustrativos");
+  fichasEn(Y.fichas);
+  rotulo("salida", "Salida de la última capa", Y.salida);
+  TOKENS.forEach((_, i) => {
+    ponerValores(tiraSalida[i], ultimas[i]);
+    colocar(tiraSalida[i], COLUMNAS[i], Y.salida, { opacidad: i === ultimo ? 1 : 0.3 });
+  });
+  tiraSalida[ultimo].classList.add("resaltada");
+
+  colocar(cajaLinear, X_CAJA, Y.linear, { ancla: "izquierda" });
+  svg += flecha(xUltimo, Y.salida + 42, xUltimo, Y.linear - 3);
+  llenarLogits();
+  rotulo("logits", "Logits", Y.logits);
+  colocar(logits, CENTRO, Y.logits, { demora: 200 });
+  svg += flecha(CENTRO, Y.linear + 42, CENTRO, Y.logits - 3, 0.2);
+
+  if (fase >= 2) {
+    colocar(cajaSoftmax, X_CAJA, Y.softmax, { ancla: "izquierda" });
+    svg += flecha(CENTRO, Y.logits + 70, CENTRO, Y.softmax - 3);
+    svg += flecha(CENTRO, Y.softmax + 42, CENTRO, Y.barras - 3);
+    mostrarBarras(170, Y.barras);
+  }
+  if (fase === 3) {                                  // se elige el más probable
+    const [nueva] = fichasNuevas;
+    barras.classList.add("conElegida");
+    prepararFicha(nueva, CANDIDATAS[0].token);
+    nueva.classList.add("elegida");
+    colocar(nueva, 990, Y.barras - 13, { demora: 300 });
+    svg += flecha(860, Y.barras + 15, 928, Y.barras + 15, 0.3);
+  }
+  trazos.innerHTML = svg;
+}
+
+// ---------- Generación autorregresiva ----------
+function escenaGeneracion(fase) {
+  const [nueva, siguiente, puntos, eos] = fichasNuevas;
+  prepararFicha(nueva, CANDIDATAS[0].token);
+  nueva.classList.add("elegida");
+  let svg = "";
+
+  if (fase === 1) {                                  // "una" entra a la secuencia y todo vuelve a pasar
+    const Y = { fila: 150, caja: 270, siguiente: 380 };
+    const { centros, derecha } = fichasEnFila([...fichas, nueva], Y.fila);
+    cajaDecoder.innerHTML = "Decoder: N capas, Linear y softmax";
+    colocar(cajaDecoder, X_CAJA, Y.caja, { ancla: "izquierda" });
+    centros.forEach(x => { svg += flecha(x, Y.fila + 60, x, Y.caja - 3); });
+    prepararFicha(siguiente, "?", "fantasma");
+    colocar(siguiente, CENTRO, Y.siguiente, { demora: 400 });
+    nota("siguiente", "token siguiente", CENTRO, Y.siguiente + 66, { demora: 400 });
+    svg += flecha(CENTRO, Y.caja + 62, CENTRO, Y.siguiente - 3, 0.4);
+    const xInicio = CENTRO + anchoDeFicha("?") / 2 + 6;
+    svg += `<path class="conector residual aparece" style="--demora: .7s" marker-end="url(#puntaAzul)" d="M ${xInicio} ${Y.siguiente + 28} H 1106 q 10 0 10 -10 V ${Y.fila + 38} q 0 -10 -10 -10 H ${derecha + 10}"/>`;
+  } else {                                           // un token por vez, hasta EOS
+    prepararFicha(puntos, "…", "fantasma");
+    prepararFicha(eos, "EOS", "especial");
+    fichasEnFila([...fichas, nueva, puntos, eos], 250, n => ({ demora: n >= 5 ? (n - 4) * 450 : 0 }), 18, 565);   // sin rótulos: centrada en la zona visual
+  }
+  trazos.innerHTML = svg;
+}
+
+// =====================================================================
+// 9. Escenas del encoder-decoder
+// =====================================================================
+
+// Arriba, la salida del encoder como contexto; abajo, el decoder.
+function mostrarContextoEncoder(yFichas, ySalida) {
+  fichasEn(yFichas, fichas, COLUMNAS, { opacidad: 0.45 });
+  rotulo("secEnc", "Encoder", yFichas + 8);
+  rotulo("salida", "Salida", ySalida);
+  TOKENS.forEach((_, i) => {
+    ponerValores(tiraSalida[i], MEMORIA[i]);
+    colocar(tiraSalida[i], COLUMNAS[i], ySalida, { opacidad: 0.45 });
+  });
+  return divisor(ySalida + 98);
+}
+
+// ---------- Encoder ----------
+function escenaEncoderBloque(fase) {
+  const Y = { fichas: 50, caja: 140, salida: 250, k: 322, v: 366 };
+  const capa = CAPAS_ENC_DEC[0];
+  let svg = "";
+  mostrarLeyenda();
+  mostrarInsignia();
+  fichasEn(Y.fichas);
+  rotulo("secEnc", "Prompt", Y.fichas + 8);
+  colocar(cajaEncoder, X_CAJA, Y.caja, { ancla: "izquierda" });
+  rotulo("salida", "Salida del encoder", Y.salida);
+  TOKENS.forEach((_, i) => {
+    const x = COLUMNAS[i];
+    ponerValores(tiraSalida[i], MEMORIA[i]);
+    colocar(tiraSalida[i], x, Y.salida, { desde: [x, Y.caja], demora: 300 + i * 120 });
+    svg += flecha(x, Y.fichas + 60, x, Y.caja - 3) + flecha(x, Y.caja + 62, x, Y.salida - 3, 0.3);
+    if (fase === 2) {                                // K y V para la cross-attention
+      ponerValores(tiraK[i], capa.cruzada.k[i]);
+      ponerValores(tiraV[i], capa.cruzada.v[i]);
+      colocar(tiraK[i], x, Y.k, { desde: [x, Y.salida], demora: i * 60 });
+      colocar(tiraV[i], x, Y.v, { desde: [x, Y.salida], demora: 150 + i * 60 });
+    }
+  });
+  if (fase === 2) {
+    rotulo("k", "W<sub>K</sub> → K", Y.k);
+    rotulo("v", "W<sub>V</sub> → V", Y.v);
+  }
+  trazos.innerHTML = svg;
+}
+
+// ---------- Entrada del decoder ----------
+function escenaEntradaDecoder(fase) {
+  const Y = { fichasEnc: 24, salidaEnc: 92, fichasDec: 330, entrada: 410 };
+  let svg = mostrarContextoEncoder(Y.fichasEnc, Y.salidaEnc);
+  mostrarLeyenda();
+  mostrarInsignia();
+  fichasEn(Y.fichasDec, fichasDec, COLUMNAS_DEC, i => ({ demora: i * 200 }));
+  rotulo("secDec", "Decoder", Y.fichasDec + 8);
+  if (fase === 2) {                                  // embedding + PE de cada token del decoder
+    rotulo("principal", "Embedding + PE", Y.entrada);
+    TOKENS_DEC.forEach((_, i) => {
+      const x = COLUMNAS_DEC[i];
+      ponerValores(tiraDecEntrada[i], ENTRADA_DEC[i]);
+      colocar(tiraDecEntrada[i], x, Y.entrada, { desde: [x, Y.fichasDec], demora: i * 150 });
+      svg += flecha(x, Y.fichasDec + 60, x, Y.entrada - 5, 0.3);
+    });
+  }
+  trazos.innerHTML = svg;
+}
+
+// ---------- Masked self-attention en el decoder ----------
+function escenaAtencionDecoder(fase) {
+  const Y = { fichasEnc: 24, salidaEnc: 92, fichasDec: 330, entrada: 410, alfa: 470, caja: 470, norma: 536 };
+  const capa = CAPAS_ENC_DEC[0];
+  const elegido = tokenElegido;
+  const atencion = capa.propia.porToken[elegido];
+  let svg = mostrarContextoEncoder(Y.fichasEnc, Y.salidaEnc);
+  mostrarLeyenda();
+  mostrarInsignia();
+  fichasEn(Y.fichasDec, fichasDec, COLUMNAS_DEC);
+  rotulo("secDec", "Decoder", Y.fichasDec + 8);
+  rotulo("principal", "Embedding + PE", Y.entrada);
+  TOKENS_DEC.forEach((_, i) => {
+    ponerValores(tiraDecEntrada[i], ENTRADA_DEC[i]);
+    colocar(tiraDecEntrada[i], COLUMNAS_DEC[i], Y.entrada);
+  });
+
+  if (fase === 1) {                                  // pesos α del token elegido, con máscara
+    fichasDec.forEach((ficha, i) => {
+      ficha.classList.add("clicable");
+      ficha.classList.toggle("elegida", i === elegido);
+    });
+    rotulo("alfa", "softmax: α", Y.alfa - 3);
+    TOKENS_DEC.forEach((_, j) => {
+      const visible = j <= elegido;
+      chipAlfaDec[j].textContent = visible ? formato(atencion.alfa[j], 3) : "0";
+      chipAlfaDec[j].classList.toggle("bloqueado", !visible);
+      colocar(chipAlfaDec[j], COLUMNAS_DEC[j], Y.alfa, { demora: j * 100 });
+    });
+    svg += dibujarArcos(COLUMNAS_DEC, elegido, atencion.alfa, Y.fichasDec - 6, grosorLineal, arcosAnimados("decoder-" + elegido));
+  } else {                                           // después, Add & Norm
+    colocar(cajaMascara, X_CAJA, Y.caja, { ancla: "izquierda" });
+    rotulo("norm", "Add & Norm", Y.norma);
+    TOKENS_DEC.forEach((_, i) => {
+      const x = COLUMNAS_DEC[i];
+      ponerValores(tiraDecNorma[i], capa.norma1[i]);
+      colocar(tiraDecNorma[i], x, Y.norma, { desde: [x, Y.caja], demora: 200 });
+      svg += flecha(x, Y.entrada + 42, x, Y.caja - 3) + flecha(x, Y.caja + 42, x, Y.norma - 3, 0.2);
+    });
+  }
+  trazos.innerHTML = svg;
+}
+
+// ---------- Cross-attention ----------
+function escenaCruzada(fase) {
+  const Y = { fichasEnc: 20, k: 86, v: 130, escalado: 188, alfa: 228, alfaV: 274, union: 330, fichasDec: 384, q: 452, suma: 530 };
+  const capa = CAPAS_ENC_DEC[0];
+  const elegido = tokenElegido;
+  const atencion = capa.cruzada.porToken[elegido];
+  const tenue = 0.22;
+  let svg = "";
+  mostrarLeyenda();
+  mostrarInsignia();
+
+  // Arriba, el encoder: K y V salen de su salida.
+  fichasEn(Y.fichasEnc);
+  rotulo("secEnc", "Encoder", Y.fichasEnc + 8);
+  rotulo("k", "K (encoder)", Y.k);
+  rotulo("v", "V (encoder)", Y.v);
+  if (fase >= 2) {
+    rotulo("escalado", 'Q × K<sup>T</sup> / <span class="raiz">√</span>d<sub>k</sub>', Y.escalado - 3);
+    rotulo("alfa", "softmax: α", Y.alfa - 3);
+  }
+  if (fase === 3) rotulo("alfaV", "α × V", Y.alfaV);
+  TOKENS.forEach((_, j) => {
+    const x = COLUMNAS[j];
+    ponerValores(tiraK[j], capa.cruzada.k[j]);
+    ponerValores(tiraV[j], capa.cruzada.v[j]);
+    colocar(tiraK[j], x, Y.k, { opacidad: fase === 3 ? tenue : 1 });
+    colocar(tiraV[j], x, Y.v, { opacidad: fase === 2 ? tenue : 1 });
+    if (fase >= 2) {
+      chipEscalado[j].textContent = formato(atencion.escalado[j], 3);
+      chipAlfa[j].textContent = formato(atencion.alfa[j], 3);
+      colocar(chipEscalado[j], x, Y.escalado, { demora: j * 100 });
+      colocar(chipAlfa[j], x, Y.alfa, { demora: 200 + j * 100 });
+    }
+    if (fase === 3) {
+      ponerValores(tiraAlfaV[j], atencion.alfaV[j], 3);
+      colocar(tiraAlfaV[j], x, Y.alfaV, { desde: [x, Y.v], demora: j * 120 });
+      svg += `<line class="conector aparece" x1="${x}" y1="${Y.alfaV + 42}" x2="${x}" y2="${Y.union}"/>`;
+      if (j > 0) svg += `<text class="signoSuma aparece" x="${x - 118}" y="${Y.alfaV + 21}">+</text>`;
+    }
+  });
+
+  // Abajo, el decoder: Q sale de él.
+  fichasEn(Y.fichasDec, fichasDec, COLUMNAS_DEC);
+  fichasDec.forEach((ficha, i) => {
+    ficha.classList.add("clicable");
+    ficha.classList.toggle("elegida", fase >= 2 && i === elegido);
+  });
+  rotulo("secDec", "Decoder", Y.fichasDec + 8);
+  rotulo("q", "Q (decoder)", Y.q);
+  TOKENS_DEC.forEach((_, i) => {
+    ponerValores(tiraDecQ[i], capa.cruzada.q[i]);
+    colocar(tiraDecQ[i], COLUMNAS_DEC[i], Y.q, { opacidad: fase >= 2 && i !== elegido ? tenue : 1 });
+    tiraDecQ[i].classList.toggle("resaltada", fase === 2 && i === elegido);
+  });
+
+  if (fase === 2) svg += dibujarAbanico(COLUMNAS_DEC[elegido], Y.fichasDec - 4, Y.alfa + 38, atencion.alfa, arcosAnimados("cruzada-" + elegido));
+  if (fase === 3) {                                  // la suma vuelve al decoder
+    const x = COLUMNAS[3];
+    svg += `<line class="conector aparece" x1="${COLUMNAS[0]}" y1="${Y.union}" x2="${x}" y2="${Y.union}"/>`;
+    svg += flecha(x, Y.union, x, Y.suma - 4, 0.2);
+    ponerValores(tiraCruzada, atencion.suma, 3);
+    colocar(tiraCruzada, x, Y.suma, { desde: [x, Y.union], demora: 300 });
+    nota("cruzada", `Salida de la cross-attention de "<b>${TOKENS_DEC[elegido]}</b>"`, x - 114, Y.suma + 10, { ancla: "derecha", demora: 300 });
+  }
+  trazos.innerHTML = svg;
+}
+
+// ---------- Linear, softmax y generación ----------
+function escenaSalidaEncDec(fase) {
+  const [nueva, punto, eos] = fichasNuevas;
+  const ultimo = TOKENS_DEC.length - 1;
+  prepararFicha(nueva, "story");
+  nueva.classList.add("elegida");
+  let svg = "";
+
+  if (fase === 1) {                                  // el último token predice el siguiente
+    const Y = { fichas: 40, salida: 110, caja: 200, nueva: 306 };
+    const x = COLUMNAS_DEC[ultimo];
+    mostrarLeyenda();
+    mostrarInsignia();
+    fichasEn(Y.fichas, fichasDec, COLUMNAS_DEC);
+    rotulo("salida", "Salida de la última capa", Y.salida);
+    TOKENS_DEC.forEach((_, i) => {
+      ponerValores(tiraDecSalida[i], CAPAS_ENC_DEC[N_CAPAS - 1].salida[i]);
+      colocar(tiraDecSalida[i], COLUMNAS_DEC[i], Y.salida, { opacidad: i === ultimo ? 1 : 0.3 });
+    });
+    tiraDecSalida[ultimo].classList.add("resaltada");
+    cajaDecoder.innerHTML = "<span>Linear con W<sub>vocab</sub> y softmax</span>";
+    colocar(cajaDecoder, X_CAJA, Y.caja, { ancla: "izquierda" });
+    colocar(nueva, x, Y.nueva, { demora: 300 });
+    svg += flecha(x, Y.salida + 42, x, Y.caja - 3) + flecha(x, Y.caja + 62, x, Y.nueva - 3, 0.3);
+  } else {                                           // "story" entra al decoder y se repite hasta EOS
+    const Y = { encoder: 70, decoder: 260 };
+    fichasEn(Y.encoder, fichas, COLUMNAS, { opacidad: 0.45 });
+    rotulo("secEnc", "Encoder", Y.encoder + 8);
+    rotulo("secDec", "Decoder", Y.decoder + 8);
+    prepararFicha(punto, ".");
+    prepararFicha(eos, "EOS", "especial");
+    fichasEnFila([...fichasDec, nueva, punto, eos], Y.decoder, n => ({ demora: n >= 4 ? (n - 3) * 450 : 0 }));
+    svg += divisor(170);
+  }
+  trazos.innerHTML = svg;
+}
+
+// =====================================================================
+// 10. Los pasos de cada variante, con los textos del panel
+// =====================================================================
+const CONFIG_CAPAS = {
+  encoder: {
+    fichas, columnas: COLUMNAS, tirasEntrada: principal, tirasSalida: tiraSalida,
+    entrada: EMBEDDING_CON_PE, capas: CAPAS, ySalida: 452,
+    subcapas: ["Self-Attention", "Add & Norm", "Feed-Forward", "Add & Norm"],
+  },
+  decoder: {
+    fichas, columnas: COLUMNAS, tirasEntrada: principal, tirasSalida: tiraSalida,
+    entrada: EMBEDDING_CON_PE, capas: CAPAS_DECODER, ySalida: 452,
+    subcapas: ["Masked Self-Attention", "Add & Norm", "Feed-Forward", "Add & Norm"],
+  },
+  encoderDecoder: {
+    fichas: fichasDec, columnas: COLUMNAS_DEC, tirasEntrada: tiraDecEntrada, tirasSalida: tiraDecSalida,
+    entrada: ENTRADA_DEC, capas: CAPAS_ENC_DEC, compacta: true,
+    subcapas: ["Masked Self-Attention", "Add & Norm", "Cross-Attention: K y V del encoder", "Add & Norm", "Feed-Forward", "Add & Norm"],
+  },
+};
+
+const LISTA_DE_TOKENS = '<span class="formula">["Cuenta", "una", "historia", "."]</span>';
+const listaDeIds = lista => `<span class="formula">[${lista.join(", ")}]</span>`;
+
+const PASOS_ENCODER = [
+  {
+    numero: "1",
+    corto: "Tokenización",
+    titulo: "Paso 1: Tokenización del prompt",
+    dibujar: escenaTokenizacion,
+    esquema: ["encEntrada"],
+    lineas: () => [
+      'El prompt entra como texto: <b>"Cuenta una historia."</b>',
+      "Se parte en tokens (tipo WordPiece, como BERT):" + LISTA_DE_TOKENS,
+      "Cada token tiene su ID en el vocabulario:" + listaDeIds(IDS),
+    ],
+  },
+  {
+    numero: "2",
+    corto: "Embeddings",
+    titulo: "Paso 2: Embeddings de entrada",
+    dibujar: escenaEmbeddings,
+    esquema: ["encEmbedding"],
+    lineas: () => [
+      'A cada token le corresponde un vector, su embedding de entrada.<span class="formula">d = 3</span>',
+    ],
+  },
+  {
+    numero: "3",
+    corto: "Encoding posicional",
+    titulo: "Paso 3: Encoding posicional",
+    dibujar: escenaPosicional,
+    esquema: ["encPE"],
+    lineas: () => [
+      'Cada posición tiene su vector PE:<span class="formula">PE(pos, 2i) = sin(pos / 10000<sup>2i/d</sup>)</span><span class="formula">PE(pos, 2i+1) = cos(pos / 10000<sup>2i/d</sup>)</span>',
+      'Se suma al embedding:<span class="formula">Embedding + PE</span>',
+    ],
+  },
+  {
+    numero: "4",
+    corto: "Self-Attention",
+    titulo: "Paso 4: Self-Attention en el encoder",
+    dibujar: escenaAtencion,
+    esquema: ["encAtencion"],
+    tokenInicial: 0,
+    pistaDesde: 2,
+    pista: () => tokenElegido === 0
+      ? 'La diapo calcula la atención de "Cuenta" con todas las palabras. Clic en otro token para ver la suya.'
+      : `La diapo calcula solo la de "Cuenta". La de "${TOKENS[tokenElegido]}" usa la misma fórmula.`,
+    lineas: () => [
+      "Las matrices de proyección lineal W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> dan Query (Q), Key (K) y Value (V).",
+      'Para "Cuenta", con x = [0.2, 1.6, 0.1]: <b>Q = x × W<sub>Q</sub></b>, <b>K = x × W<sub>K</sub></b> y <b>V = x × W<sub>V</sub></b>.',
+      "Score: <b>Q × K<sup>T</sup></b>",
+      'Se escala: <b>Score / <span class="raiz">√</span>d<sub>k</sub></b>',
+      "softmax da los pesos <b>α</b>",
+      "Cada Value por su peso: <b>α × V</b>",
+      `La suma es el embedding contextualizado de "${TOKENS[tokenElegido]}".`,
+      "Multi-head: en BERT-base hay 12 heads por capa, d = 768 y cada head calcula la atención en 64 dimensiones.",
+    ],
+  },
+  {
+    numero: "5",
+    corto: "Add & Norm",
+    titulo: "Paso 5: Bloque Add & Norm",
+    dibujar: escenaAddNorm,
+    esquema: ["encNorma1"],
+    lineas: () => [
+      'Suma residual: embedding con PE + salida de la atención.<span class="formula">z = x + Attention(x)</span>',
+      'LayerNorm por vector: media cero y varianza uno, por cada palabra.<span class="formula">ẑ = (z − μ) / σ</span>',
+    ],
+  },
+  {
+    numero: "6",
+    corto: "Feed-Forward",
+    titulo: "Paso 6: Feed-Forward",
+    dibujar: escenaFeedForward,
+    esquema: linea => linea === 2 ? ["encNorma2"] : ["encFFN"],
+    lineas: () => [
+      "Dos capas lineales con ReLU o GELU en el medio. Primero expande la dimensión...",
+      '...y después la vuelve a proyectar. Es la misma red, con los mismos pesos, para cada posición.<span class="formula">FFN(x) = W<sub>2</sub> ReLU(W<sub>1</sub>x + b<sub>1</sub>) + b<sub>2</sub></span>',
+      "Después viene otro Add & Norm.",
+    ],
+  },
+  {
+    numero: "N",
+    corto: "Capas y salida",
+    titulo: "Capas apiladas y salida",
+    dibujar: escenaCapasEncoder,
+    esquema: ["encCaja"],
+    lineas: () => [
+      "Self-attention, Add & Norm y feed-forward forman una capa del encoder.",
+      "Se apilan N capas (6 en el original, 12 en BERT-base). La salida de una es la entrada de la siguiente.",
+      "Al final, cada token queda con su embedding contextualizado, listo para clasificación, etiquetado o búsqueda semántica.",
+    ],
+  },
+];
+
+const PASOS_DECODER = [
+  {
+    ...PASOS_ENCODER[0],
+    esquema: ["decEntrada"],
+    lineas: () => [
+      'El prompt entra como texto: <b>"Cuenta una historia."</b>',
+      "Se parte en tokens:" + LISTA_DE_TOKENS,
+      "Cada token tiene su ID en el vocabulario:" + listaDeIds(IDS_DECODER),
+    ],
+  },
+  { ...PASOS_ENCODER[1], esquema: ["decEmbedding"] },
+  { ...PASOS_ENCODER[2], esquema: ["decPE"] },
+  {
+    numero: "4",
+    corto: "Masked Self-Attention",
+    titulo: "Paso 4: Masked self-attention",
+    dibujar: escenaAtencionEnmascarada,
+    esquema: ["decMasked"],
+    tokenInicial: 2,
+    pista: () => "Clic en otro token para ver cuáles ve.",
+    lineas: () => [
+      "Q, K y V salen de W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub>, igual que en el encoder.",
+      'Score: <b>Q × K<sup>T</sup></b> y <b>Score / <span class="raiz">√</span>d<sub>k</sub></b>',
+      "Cada token solo ve los anteriores: los que vienen después se enmascaran con <b>−∞</b>.",
+      "softmax vuelve 0 los <b>−∞</b>: el token no mira hacia adelante.",
+      `<b>α × V</b> y la suma: la salida de "${TOKENS[tokenElegido]}" solo usa los tokens anteriores y a sí mismo.`,
+      "La máscara completa es triangular: cada token ve los anteriores y a sí mismo.",
+    ],
+  },
+  {
+    numero: "5",
+    corto: "Capas apiladas",
+    titulo: "Paso 5: Capas apiladas",
+    dibujar: fase => escenaCapasDe(CONFIG_CAPAS.decoder, fase),
+    esquema: ["decCaja"],
+    lineas: () => [
+      "Masked self-attention, Add & Norm y feed-forward forman una capa del decoder.",
+      "Se apilan N capas, como en el encoder. La salida de una es la entrada de la siguiente.",
+    ],
+  },
+  {
+    numero: "6",
+    corto: "Linear y softmax",
+    titulo: "Paso 6: Linear y softmax",
+    dibujar: escenaLinear,
+    esquema: linea => linea === 0 ? ["decLinear"] : ["decSoftmax"],
+    lineas: () => [
+      "El vector del último token pasa por una capa Linear con <b>W<sub>vocab</sub></b>, que da los logits: uno por cada token del vocabulario.",
+      "softmax convierte los logits en probabilidades.",
+      'Se elige <b>"una"</b>, la más probable.',
+    ],
+  },
+  {
+    numero: "7",
+    corto: "Generación",
+    titulo: "Paso 7: Generación autorregresiva",
+    dibujar: escenaGeneracion,
+    esquema: ["decSoftmax", "decEntrada"],
+    lineas: () => [
+      '"una" se agrega al final de la entrada y la secuencia vuelve a pasar por el decoder para predecir el token siguiente.',
+      "Se repite de forma autorregresiva, un token por vez, hasta <b>EOS</b>.",
+    ],
+  },
+];
+
+const PASOS_ENC_DEC = [
+  {
+    numero: "1",
+    corto: "Encoder",
+    titulo: "Paso 1: Encoder",
+    dibujar: escenaEncoderBloque,
+    esquema: linea => linea === 0 ? ["encCaja"] : ["encCaja", "cruce"],
+    lineas: () => [
+      "Como en T5 o en traducción: el encoder procesa el prompt completo, igual que en el encoder-only.",
+      "De su salida salen <b>K</b> y <b>V</b> para la cross-attention, con W<sub>K</sub> y W<sub>V</sub>.",
+    ],
+  },
+  {
+    numero: "2",
+    corto: "Entrada del decoder",
+    titulo: "Paso 2: Entrada del decoder",
+    dibujar: escenaEntradaDecoder,
+    esquema: linea => linea === 0 ? ["decEntrada"] : ["decEmbedding", "decPE"],
+    lineas: () => [
+      'En este ejemplo el modelo traduce. El decoder recibe lo que ya generó: arrancó con <b>BOS</b> y lleva "Tell" y "a".',
+      "Cada token pasa por embedding + PE, como en el encoder.",
+    ],
+  },
+  {
+    numero: "3",
+    corto: "Masked Self-Attention",
+    titulo: "Paso 3: Masked self-attention",
+    dibujar: escenaAtencionDecoder,
+    esquema: linea => linea === 0 ? ["decMasked"] : ["decNorma1"],
+    tokenInicial: 1,
+    pista: () => "Clic en otro token del decoder para ver cuáles ve.",
+    lineas: () => [
+      "Cada token del decoder solo ve los anteriores y a sí mismo, como en el decoder-only.",
+      "Después viene Add & Norm.",
+    ],
+  },
+  {
+    numero: "4",
+    corto: "Cross-Attention",
+    titulo: "Paso 4: Cross-attention",
+    dibujar: escenaCruzada,
+    esquema: ["decCruzada", "cruce"],
+    tokenInicial: 2,
+    pista: () => "Clic en otro token del decoder para ver sus pesos.",
+    lineas: () => [
+      "Cross-attention: <b>Q</b> sale del decoder; <b>K</b> y <b>V</b> salen del encoder.",
+      `Con la Q de "${TOKENS_DEC[tokenElegido]}" y las K del encoder: <b>Q × K<sup>T</sup> / <span class="raiz">√</span>d<sub>k</sub></b> y softmax dan los pesos <b>α</b>.`,
+      "<b>α × V</b> con las V del encoder: la suma lleva información del prompt al decoder.",
+    ],
+  },
+  {
+    numero: "5",
+    corto: "Capas apiladas",
+    titulo: "Paso 5: Capas apiladas",
+    dibujar: fase => escenaCapasDe(CONFIG_CAPAS.encoderDecoder, fase),
+    esquema: ["decCaja"],
+    lineas: () => [
+      "Masked self-attention, cross-attention, Add & Norm y feed-forward forman una capa del decoder.",
+      "Se apilan N capas. Todas toman K y V de la salida final del encoder.",
+    ],
+  },
+  {
+    numero: "6",
+    corto: "Salida",
+    titulo: "Paso 6: Linear, softmax y generación",
+    dibujar: escenaSalidaEncDec,
+    esquema: linea => linea === 0 ? ["decLinear", "decSoftmax"] : ["decEntrada"],
+    lineas: () => [
+      'Linear con W<sub>vocab</sub> y softmax, como en el decoder-only: se elige <b>"story"</b>.',
+      '"story" se agrega a la entrada del decoder y se repite hasta <b>EOS</b>. La salida del encoder se calcula una sola vez.',
+    ],
+  },
+];
+
+const VARIANTES = [
+  { clave: "encoder-only", nombre: "Encoder-only", pasos: PASOS_ENCODER, ids: IDS,
+    usaPieza: id => id.startsWith("enc") },
+  { clave: "decoder-only", nombre: "Decoder-only", pasos: PASOS_DECODER, ids: IDS_DECODER,
+    usaPieza: id => id.startsWith("dec") && id !== "decCruzada" && id !== "decNorma2" },
+  { clave: "encoder-decoder", nombre: "Encoder-decoder", pasos: PASOS_ENC_DEC, ids: IDS,
+    usaPieza: () => true },
+];
+
+// =====================================================================
+// 10b. Esquema del Transformer en el panel, redibujado del de Vaswani et al. (2017)
+//      Se marca en rojo la parte que se está viendo; lo que la variante no usa queda casi borrado.
+// =====================================================================
+const COLORES_ESQUEMA = {
+  caja: ["#f3f3f3", "#b7b7b7"], embedding: ["#fce5ec", "#e06c8c"], atencion: ["#fde5c8", "#e69138"],
+  norma: ["#fff2cc", "#d6b656"], ffn: ["#d0e4f7", "#6fa8dc"], linear: ["#e1dcf2", "#8e7cc3"], softmax: ["#d9ead3", "#6aa84f"],
+};
+// Bloques del encoder (x de 28 a 180) y del decoder (x de 234 a 390). "dentro" es la caja de N capas que los contiene.
+const bloqueEncoder = (id, tipo, y, texto, dentro) => ({ id, tipo, x: 28, y, ancho: 152, alto: 18, texto, dentro });
+const bloqueDecoder = (id, tipo, y, texto, dentro) => ({ id, tipo, x: 234, y, ancho: 156, alto: 18, texto, dentro });
+const PIEZAS_ESQUEMA = [
+  { id: "encCaja", tipo: "caja", x: 20, y: 101, ancho: 168, alto: 102 },
+  { id: "decCaja", tipo: "caja", x: 226, y: 53, ancho: 172, alto: 150 },
+  bloqueEncoder("encAtencion", "atencion", 179, "Self-Attention", "encCaja"),
+  bloqueEncoder("encNorma1", "norma", 155, "Add & Norm", "encCaja"),
+  bloqueEncoder("encFFN", "ffn", 131, "Feed-Forward", "encCaja"),
+  bloqueEncoder("encNorma2", "norma", 107, "Add & Norm", "encCaja"),
+  bloqueEncoder("encEmbedding", "embedding", 227, "Embedding"),
+  bloqueDecoder("decMasked", "atencion", 179, "Masked Self-Attention", "decCaja"),
+  bloqueDecoder("decNorma1", "norma", 155, "Add & Norm", "decCaja"),
+  bloqueDecoder("decCruzada", "atencion", 131, "Cross-Attention", "decCaja"),
+  bloqueDecoder("decNorma2", "norma", 107, "Add & Norm", "decCaja"),
+  bloqueDecoder("decFFN", "ffn", 83, "Feed-Forward", "decCaja"),
+  bloqueDecoder("decNorma3", "norma", 59, "Add & Norm", "decCaja"),
+  bloqueDecoder("decEmbedding", "embedding", 227, "Embedding"),
+  bloqueDecoder("decLinear", "linear", 26, "Linear"),
+  bloqueDecoder("decSoftmax", "softmax", 2, "Softmax"),
+  { id: "encPE", tipo: "pe", x: 104, y: 214 },
+  { id: "decPE", tipo: "pe", x: 312, y: 214 },
+  { id: "encEntrada", tipo: "texto", x: 104, y: 254, texto: "Entrada" },
+  { id: "decEntrada", tipo: "texto", x: 312, y: 254, texto: "Entrada" },
+  { id: "encN", tipo: "texto", x: 10, y: 152, texto: "N×", dentro: "encCaja" },
+  { id: "decN", tipo: "texto", x: 407, y: 128, texto: "N×", dentro: "decCaja" },
+  { id: "encFlecha1", tipo: "flecha", d: "M 104 227 V 221" },
+  { id: "encFlecha2", tipo: "flecha", d: "M 104 208 V 199" },
+  { id: "decFlecha1", tipo: "flecha", d: "M 312 227 V 221" },
+  { id: "decFlecha2", tipo: "flecha", d: "M 312 208 V 199" },
+  { id: "decFlecha3", tipo: "flecha", d: "M 312 53 V 45.5" },
+  { id: "decFlecha4", tipo: "flecha", d: "M 312 26 V 21.5" },
+  { id: "cruce", tipo: "flecha", d: "M 104 101 V 91 H 207 V 140 H 232" },   // K y V del encoder a la cross-attention
+];
+
+const esquema = document.getElementById("esquema");
+function dibujarEsquema() {
+  const punta = (id, color) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="${color}"/></marker>`;
+  const piezas = PIEZAS_ESQUEMA.map(pieza => {
+    let contenido = "";
+    if (pieza.tipo === "flecha") {
+      contenido = `<path class="flecha" d="${pieza.d}"/>`;
+    } else if (pieza.tipo === "pe") {                // encoding posicional: un ⊕ con su nombre al lado
+      const { x, y } = pieza;
+      contenido = `<circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="#666" stroke-width="1.3"/>
+        <path d="M ${x - 4} ${y} H ${x + 4} M ${x} ${y - 4} V ${y + 4}" stroke="#666" stroke-width="1.3"/>
+        <text x="${x + 18}" y="${y}">PE</text>
+        <rect class="marco" x="${x - 10}" y="${y - 10}" width="42" height="20" rx="10"/>`;
+    } else if (pieza.tipo === "texto") {
+      const ancho = pieza.texto.length * 7 + 12;
+      contenido = `<text x="${pieza.x}" y="${pieza.y}">${pieza.texto}</text>
+        <rect class="marco" x="${pieza.x - ancho / 2}" y="${pieza.y - 9}" width="${ancho}" height="18" rx="9"/>`;
+    } else {
+      const [relleno, borde] = COLORES_ESQUEMA[pieza.tipo];
+      const radio = pieza.tipo === "caja" ? 9 : 5;
+      contenido = `<rect x="${pieza.x}" y="${pieza.y}" width="${pieza.ancho}" height="${pieza.alto}" rx="${radio}" fill="${relleno}" stroke="${borde}" stroke-width="1.3"/>
+        ${pieza.texto ? `<text x="${pieza.x + pieza.ancho / 2}" y="${pieza.y + pieza.alto / 2 + 0.5}">${pieza.texto}</text>` : ""}
+        <rect class="marco" x="${pieza.x - 2.5}" y="${pieza.y - 2.5}" width="${pieza.ancho + 5}" height="${pieza.alto + 5}" rx="${radio + 2}"/>`;
+    }
+    return `<g class="pieza" data-id="${pieza.id}">${contenido}</g>`;
+  });
+  esquema.innerHTML = `<defs>${punta("puntaEsquema", "#888")}${punta("puntaEsquemaRoja", "#cc0000")}</defs>` + piezas.join("");
+}
+
+// Marca las piezas del paso actual. Si se marca una caja de N capas, lo que tiene adentro también se enciende.
+function marcarEsquema() {
+  const escena = escenas[escenaActual];
+  const paso = PASOS[escena.paso];
+  const activas = (typeof paso.esquema === "function" ? paso.esquema(escena.linea) : paso.esquema) || [];
+  const encendidas = new Set(activas);
+  PIEZAS_ESQUEMA.forEach(pieza => { if (activas.includes(pieza.dentro)) encendidas.add(pieza.id); });
+  esquema.querySelectorAll(".pieza").forEach(grupo => {
+    const id = grupo.dataset.id;
+    const enLaVariante = variante.usaPieza(id);
+    grupo.classList.toggle("activa", activas.includes(id));
+    grupo.classList.toggle("apagada", enLaVariante && !encendidas.has(id));
+    grupo.classList.toggle("fuera", !enLaVariante);
+  });
+}
+
+const primeraEscenaDe = numeroDePaso => escenas.findIndex(escena => escena.paso === numeroDePaso);
+
+// =====================================================================
+// 11. Mostrar una escena
+// =====================================================================
+const selectorDeVariantes = document.getElementById("variantes");
+const barraPasos = document.getElementById("barraPasos");
+const botonAnterior = document.getElementById("botonAnterior");
+const botonReproducir = document.getElementById("botonReproducir");
+const botonSiguiente = document.getElementById("botonSiguiente");
+const botonReiniciar = document.getElementById("botonReiniciar");
+
+function mostrarEscena(numero) {
+  escenaActual = Math.max(0, Math.min(numero, escenas.length - 1));
+  const escena = escenas[escenaActual];
+  const paso = PASOS[escena.paso];
+
+  // Al entrar a un paso de atención, el token elegido vuelve al del ejemplo.
+  const claveDelPaso = variante.clave + "-" + escena.paso;
+  if (claveDelPaso !== pasoAnterior && paso.tokenInicial !== undefined) tokenElegido = paso.tokenInicial;
+  pasoAnterior = claveDelPaso;
+
+  cancelarTemporizadores();
+  actores.forEach(actor => { actor.dataset.usado = "no"; });
+  document.querySelectorAll(".actor.ficha").forEach(ficha => ficha.classList.remove("texto", "clicable", "elegida"));
+  document.querySelectorAll(".pulso, .resaltada").forEach(elemento => elemento.classList.remove("pulso", "resaltada"));
+  document.querySelectorAll(".chip.bloqueado").forEach(chip => chip.classList.remove("bloqueado"));
+  subcapas.forEach(subcapa => subcapa.classList.remove("encendida"));
+  barras.classList.remove("conElegida");
+  hayArcosEnLaEscena = false;
+  trazos.innerHTML = "";
+
+  const duracion = paso.dibujar(escena.linea + 1) || DURACION_NORMAL;
+  if (!hayArcosEnLaEscena) ultimaClaveDeArcos = null;
+  actores.forEach(actor => { if (actor.dataset.usado !== "si" && actor.dataset.visible === "si") ocultar(actor); });
+
+  actualizarPanel();
+  actualizarBarra();
+  if (reproduciendo) {
+    if (escenaActual === escenas.length - 1) pausar();
+    else temporizadorDeAvance = setTimeout(siguiente, duracion);
+  }
+}
+
+function actualizarPanel() {
+  const escena = escenas[escenaActual];
+  const paso = PASOS[escena.paso];
+  document.getElementById("tituloPaso").textContent = paso.titulo;
+  const lineas = paso.lineas().map((html, n) => {
+    const estado = n === escena.linea ? "actual" : n < escena.linea ? "vista" : "futura";
+    return `<div class="linea ${estado}">${html}</div>`;
+  });
+  const pista = paso.pista && escena.linea >= (paso.pistaDesde ?? 1) ? `<div class="pista">${paso.pista()}</div>` : "";
+  document.getElementById("explicacion").innerHTML = lineas.join("") + pista;
+  acomodarPanel();
+  marcarEsquema();
+}
+
+// Si el texto no entra arriba del esquema, se sacan primero las líneas que todavía no tocan
+// y después las ya vistas, de la más vieja a la más nueva. La línea actual y la pista quedan siempre.
+function acomodarPanel() {
+  const explicacion = document.getElementById("explicacion");
+  const noEntra = () => explicacion.scrollHeight > explicacion.clientHeight + 1;
+  const prescindibles = [...explicacion.querySelectorAll(".linea.futura")].reverse()
+    .concat([...explicacion.querySelectorAll(".linea.vista")]);
+  for (const linea of prescindibles) {
+    if (!noEntra()) break;
+    linea.classList.add("escondida");
+  }
+}
+
+function actualizarBarra() {
+  const escena = escenas[escenaActual];
+  [...barraPasos.children].forEach((boton, n) => {
+    boton.classList.toggle("activo", n === escena.paso);
+    boton.classList.toggle("hecho", n < escena.paso);
+  });
+  const cantidad = PASOS[escena.paso].lineas().length;      // un punto por cada escena del paso
+  document.getElementById("avance").innerHTML = [...Array(cantidad)].map((_, n) =>
+    `<i class="${n === escena.linea ? "actual" : n < escena.linea ? "hecho" : ""}"></i>`).join("");
+  botonAnterior.disabled = escenaActual === 0;
+  botonSiguiente.disabled = escenaActual === escenas.length - 1;
+}
+
+// Cambia de variante: arma sus escenas y su barra de pasos, y arranca desde el principio.
+function elegirVariante(clave) {
+  variante = VARIANTES.find(v => v.clave === clave) || VARIANTES[0];
+  PASOS = variante.pasos;
+  escenas = [];
+  PASOS.forEach((paso, numeroDePaso) => {
+    paso.lineas().forEach((_, linea) => escenas.push({ paso: numeroDePaso, linea }));
+  });
+
+  barraPasos.innerHTML = "";
+  PASOS.forEach((paso, n) => {
+    const boton = document.createElement("button");
+    boton.innerHTML = `<span class="numero">${paso.numero}</span>${paso.corto}`;
+    boton.addEventListener("click", () => { mostrarEscena(primeraEscenaDe(n)); boton.blur(); });
+    barraPasos.appendChild(boton);
+  });
+  [...selectorDeVariantes.children].forEach(boton => boton.classList.toggle("activa", boton.dataset.clave === variante.clave));
+  try { history.replaceState(null, "", "#" + variante.clave); } catch (error) { /* sin dirección que actualizar */ }
+
+  pasoAnterior = null;
+  mostrarEscena(0);
+}
+
+// =====================================================================
+// 12. Controles
+// =====================================================================
+const ICONO_REPRODUCIR = '<svg viewBox="0 0 16 16"><path d="M3 1l11 7-11 7z" fill="currentColor"/></svg>Reproducir';
+const ICONO_PAUSA = '<svg viewBox="0 0 16 16"><path d="M3 1h4v14H3zM9 1h4v14H9z" fill="currentColor"/></svg>Pausa';
+
+function siguiente() { mostrarEscena(escenaActual + 1); }
+function anterior() { mostrarEscena(escenaActual - 1); }
+
+function reproducir() {
+  reproduciendo = true;
+  botonReproducir.innerHTML = ICONO_PAUSA;
+  if (escenaActual === escenas.length - 1) mostrarEscena(0);          // desde el final, vuelve a empezar
+  else temporizadorDeAvance = setTimeout(siguiente, 900);
+}
+function pausar() {
+  reproduciendo = false;
+  botonReproducir.innerHTML = ICONO_REPRODUCIR;
+  clearTimeout(temporizadorDeAvance);
+}
+function reiniciar() {
+  pausar();
+  pasoAnterior = null;
+  mostrarEscena(0);
+}
+
+VARIANTES.forEach(v => {
+  const boton = document.createElement("button");
+  boton.textContent = v.nombre;
+  boton.dataset.clave = v.clave;
+  boton.addEventListener("click", () => { pausar(); elegirVariante(v.clave); boton.blur(); });
+  selectorDeVariantes.appendChild(boton);
+});
+
+botonAnterior.addEventListener("click", () => { anterior(); botonAnterior.blur(); });
+botonSiguiente.addEventListener("click", () => { siguiente(); botonSiguiente.blur(); });
+botonReproducir.addEventListener("click", () => { reproduciendo ? pausar() : reproducir(); botonReproducir.blur(); });
+botonReiniciar.addEventListener("click", () => { reiniciar(); botonReiniciar.blur(); });
+
+// En los pasos de atención, un clic en una ficha elige el token que mira a los demás.
+[...fichas, ...fichasDec].forEach(ficha => ficha.addEventListener("click", () => {
+  tokenElegido = fichas.includes(ficha) ? fichas.indexOf(ficha) : fichasDec.indexOf(ficha);
+  mostrarEscena(escenaActual);
+}));
+
+// Teclado: flechas y barra espaciadora (también AvPág y RePág, que es lo que mandan los punteros).
+document.addEventListener("keydown", evento => {
+  if (evento.key === "ArrowRight" || evento.key === "PageDown") siguiente();
+  else if (evento.key === "ArrowLeft" || evento.key === "PageUp") anterior();
+  else if (evento.key === " ") reproduciendo ? pausar() : reproducir();
+  else return;
+  evento.preventDefault();
+});
+
+// =====================================================================
+// 13. Arranque
+// =====================================================================
+// El escenario se escala entero para que entre en la ventana, sin scroll.
+function ajustarEscala() {
+  const escala = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
+  const x = (window.innerWidth - 1600 * escala) / 2;
+  const y = (window.innerHeight - 900 * escala) / 2;
+  document.getElementById("escenario").style.transform = `translate(${x}px, ${y}px) scale(${escala})`;
+}
+
+// Centro de cada palabra cuando la frase está entera, para que las fichas arranquen ahí.
+function medirFrase() {
+  const medidor = document.getElementById("medidor");
+  const margen = (ANCHO_VISUAL - medidor.offsetWidth) / 2;
+  return [...medidor.children].map(palabra => margen + palabra.offsetLeft + palabra.offsetWidth / 2);
+}
+
+window.addEventListener("resize", ajustarEscala);
+ajustarEscala();
+dibujarEsquema();
+pausar();
+centrosDeLaFrase = medirFrase();
+elegirVariante(location.hash.slice(1));              // con #decoder-only o #encoder-decoder abre esa variante
+document.fonts.ready.then(() => {                    // cuando llega Comfortaa cambian los anchos: se mide de nuevo
+  centrosDeLaFrase = medirFrase();
+  mostrarEscena(escenaActual);
+});
+</script>
+</body>
+</html>
