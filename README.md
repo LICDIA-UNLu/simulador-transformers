@@ -14,9 +14,9 @@ Las tres variantes parten de la misma frase y de los mismos embeddings, de modo 
 
 | Variante | Recorrido | Modelos de referencia |
 |---|---|---|
-| [Encoder-only](https://licdia-unlu.github.io/simulador-transformers/#encoder-only) | Tokenización, embeddings, encoding posicional, self-attention, Add & Norm, feed-forward y capas apiladas, hasta el embedding contextualizado de cada token | BERT |
-| [Decoder-only](https://licdia-unlu.github.io/simulador-transformers/#decoder-only) | Masked self-attention, capas apiladas, capa Linear con W<sub>vocab</sub>, softmax sobre las candidatas y generación autorregresiva hasta EOS | GPT |
-| [Encoder-decoder](https://licdia-unlu.github.io/simulador-transformers/#encoder-decoder) | El encoder procesa el prompt y el decoder genera la traducción *"Tell a story."* con cross-attention, donde Q sale del decoder y K y V salen del encoder | T5 |
+| [Encoder‑only](https://licdia-unlu.github.io/simulador-transformers/#encoder-only) | Tokenización, embeddings, encoding posicional, self-attention, Add & Norm, feed-forward y capas apiladas, hasta el embedding contextualizado de cada token | BERT |
+| [Decoder‑only](https://licdia-unlu.github.io/simulador-transformers/#decoder-only) | Masked self-attention, capas apiladas, capa Linear con W<sub>vocab</sub>, softmax sobre las candidatas y generación autorregresiva hasta EOS | GPT |
+| [Encoder‑decoder](https://licdia-unlu.github.io/simulador-transformers/#encoder-decoder) | El encoder procesa el prompt y el decoder genera la traducción *"Tell a story."* con cross-attention, donde Q sale del decoder y K y V salen del encoder | T5 |
 
 <table>
   <tr>
