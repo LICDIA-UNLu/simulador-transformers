@@ -15,7 +15,7 @@ Las tres variantes parten de la misma frase y de los mismos embeddings, de modo 
 | Variante | Recorrido | Modelos de referencia |
 |---|---|---|
 | [Encoder‑only](https://licdia-unlu.github.io/simulador-transformers/#encoder-only) | Tokenización, embeddings, encoding posicional, self-attention, Add & Norm, feed-forward y capas apiladas, hasta el embedding contextualizado de cada token | BERT |
-| [Decoder‑only](https://licdia-unlu.github.io/simulador-transformers/#decoder-only) | Masked self-attention, capas apiladas, capa Linear con W<sub>vocab</sub>, softmax sobre las candidatas y generación autorregresiva hasta EOS | GPT |
+| [Decoder‑only](https://licdia-unlu.github.io/simulador-transformers/#decoder-only) | El prompt entra como mensaje de chat, dentro de una plantilla con tokens de rol. Masked self-attention, capas apiladas, capa Linear con W<sub>vocab</sub>, softmax y la respuesta, que se genera de a un token hasta `<\|end\|>` | GPT |
 | [Encoder‑decoder](https://licdia-unlu.github.io/simulador-transformers/#encoder-decoder) | El encoder procesa el prompt y el decoder genera la traducción *"Tell a story."* con cross-attention, donde Q sale del decoder y K y V salen del encoder | T5 |
 
 <table>
@@ -66,7 +66,8 @@ Los números del ejemplo siguen las diapositivas de la clase *Arquitectura de Tr
 | Matrices W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> y tabla de Q, K y V | Diapositivas |
 | Self-attention, Add & Norm y salida de la feed-forward de "Cuenta" en la primera capa | Diapositivas |
 | Self-attention de los demás tokens | Misma fórmula, calculada en el navegador |
-| Probabilidades del token siguiente en el decoder-only | Diapositivas. Los logits se calculan como ln p, de modo que softmax devuelve esas probabilidades |
+| Plantilla de chat del decoder-only: tokens de rol, sus IDs y embeddings, y la respuesta | Ilustrativos. La plantilla es la de Phi-3, simplificada |
+| Probabilidades del token siguiente en el decoder-only | Ilustrativas. Los logits se calculan como ln p, de modo que softmax devuelve esas probabilidades |
 | Pesos de la feed-forward, capas 2 a N, decoder del encoder-decoder y cross-attention | Ilustrativos |
 | Entrenamiento: embedding de [MASK], probabilidades antes y después del ajuste y gradiente de W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub> | Ilustrativos. La pérdida de cada posición y su promedio se calculan con esas probabilidades |
 

@@ -63,6 +63,7 @@
   .linea.futura { visibility: hidden; }
   .linea b { color: var(--azul-titulo); white-space: nowrap; }
   .formula { display: block; margin-top: 4px; font-weight: 700; color: var(--azul-titulo); white-space: nowrap; }
+  .formula.lista { white-space: normal; }             /* una lista larga de tokens se parte después de las comas */
   .linea:not(.actual) b, .linea:not(.actual) .formula { color: inherit; }
   .raiz { font-family: Arial, Helvetica, sans-serif; }
   .pista { font-size: 17px; line-height: 1.4; color: var(--azul); padding: 4px 12px; }
@@ -209,6 +210,25 @@
   .formulaGrande { font-size: 26px; font-weight: 700; color: var(--azul-titulo); }
   .formulaGrande b { color: #b45f06; }
   .nota.ancha { width: 280px; white-space: normal; text-align: center; line-height: 1.35; }
+
+  /* ---------- Chat del decoder-only ---------- */
+  /* Con los seis tokens del chat, las tiras y la matriz de la máscara son más angostas. */
+  #visual.angosta .tira:not(.oculta) { gap: 3px; }
+  #visual.angosta .tira:not(.oculta) .celda { width: 44px; font-size: 15px; border-radius: 7px; }
+  .matriz.larga > span { height: 36px; font-size: 14px; }
+  .matriz.larga .cabecera { font-size: 14px; }
+  .matriz.larga .cabecera.columna { height: 76px; position: relative; }
+  .matriz.larga .cabecera.columna span { position: absolute; left: 50%; bottom: 8px; transform-origin: 0 100%; transform: rotate(-45deg); }
+  .ventana { width: 760px; padding: 22px 26px; border: 3px solid var(--celeste); border-radius: 18px; background: #fff; display: flex; flex-direction: column; gap: 16px; white-space: normal; }
+  .ventana .mensaje { max-width: 78%; padding: 12px 20px; border-radius: 20px; font-size: 26px; font-weight: 700; line-height: 1.35; }
+  .ventana .usuario { align-self: flex-end; background: var(--celeste-claro); border: 2px solid var(--celeste); color: var(--azul-titulo); border-bottom-right-radius: 6px; }
+  .ventana .asistente { align-self: flex-start; min-height: 59px; background: #f3f3f3; border: 2px solid #e0e0e0; color: #333; border-bottom-left-radius: 6px; }
+  .ventana.sinRespuesta .asistente { display: none; }
+  .ventana .fin { display: none; margin-left: 10px; padding: 1px 10px; border: 2px solid #9a9a9a; border-radius: 8px; background: var(--gris); color: #555; font-size: 18px; vertical-align: 3px; }
+  .ventana.terminada .fin { display: inline-block; }
+  .ventana .cursor { display: inline-block; width: 3px; height: 28px; margin-left: 4px; background: #555; vertical-align: -5px; animation: parpadeo 1s steps(2) infinite; }
+  .ventana.terminada .cursor { display: none; }
+  @keyframes parpadeo { 50% { opacity: 0; } }
   .proyeccion.sinResultado .resultado { display: none; }
   .proyeccion.pulso .celda { animation: latido .7s ease; }
 
@@ -333,9 +353,6 @@ const ATENCION_DE_CUENTA = {
 const NORMA_DE_CUENTA = [-0.845, 1.405, -0.558];
 const FFN_DE_CUENTA = [-0.164, 0.576, 0.066];
 
-// Decoder-only: probabilidades del token siguiente después de softmax.
-const CANDIDATAS = [{ token: "una", p: 0.54 }, { token: "el", p: 0.14 }, { token: "su", p: 0.09 }, { token: "cuenta", p: 0.06 }];
-
 // Encoder-decoder: ejemplo de traducción. El decoder arrancó con BOS, ya generó "Tell" y "a"
 // y ahora predice "story". Las diapos no traen estos números: son valores ilustrativos.
 const TOKENS_DEC = ["BOS", "Tell", "a"];
@@ -396,14 +413,12 @@ function calcularPesos(escalado, valores, visibles = escalado.length) {
 
 // Self-attention del token i con la tabla de Q, K y V de la diapo.
 // Para "Cuenta" se usan los números de la diapo; los demás tokens hacen la misma cuenta.
-// Con máscara (decoder-only), el token i solo ve los tokens 0 a i.
-function calcularAtencion(i, conMascara) {
-  if (i === 0 && !conMascara) return ATENCION_DE_CUENTA;
-  const { score, escalado } = i === 0 ? ATENCION_DE_CUENTA : calcularScores(Q[i], K);
-  return { score, escalado, ...calcularPesos(escalado, V, conMascara ? i + 1 : TOKENS.length) };
+function calcularAtencion(i) {
+  if (i === 0) return ATENCION_DE_CUENTA;
+  const { score, escalado } = calcularScores(Q[i], K);
+  return { score, escalado, ...calcularPesos(escalado, V) };
 }
-const ATENCION = TOKENS.map((_, i) => calcularAtencion(i, false));
-const ATENCION_CON_MASCARA = TOKENS.map((_, i) => calcularAtencion(i, true));
+const ATENCION = TOKENS.map((_, i) => calcularAtencion(i));
 
 // =====================================================================
 // 3. Valores ilustrativos: lo que las diapos no traen
@@ -472,11 +487,35 @@ function apilarCapas(entrada, salidaPrimeraAtencion, conMascara, comoLaDiapo = f
   return capas;
 }
 const CAPAS = apilarCapas(EMBEDDING_CON_PE, ATENCION.map(a => a.suma), false, true);               // encoder
-const CAPAS_DECODER = apilarCapas(EMBEDDING_CON_PE, ATENCION_CON_MASCARA.map(a => a.suma), true);  // decoder-only
 
-// Logits del decoder-only: con ln(p), softmax devuelve justo las probabilidades de la diapo.
+// ---------- Decoder-only como chat ----------
+// El mensaje entra dentro de una plantilla de chat con tokens de rol: la de Phi-3, simplificada
+// (sin el <|end|> que cierra el mensaje ni los saltos de línea). Las palabras conservan los IDs de la
+// diapo 39 y los embeddings de las diapos; los tokens de rol y sus embeddings son ilustrativos.
+const TOKENS_CHAT = ["<|user|>", "Cuenta", "una", "historia", ".", "<|assistant|>"];
+const ROLES = ["<|user|>", "<|assistant|>", "<|end|>"];
+const IDS_CHAT = [32010, ...IDS_DECODER, 32001];
+const EMBEDDING_CHAT = [[0.4, 0.1, 0.5], ...EMBEDDING, [0.6, 0.4, 0.3]];
+const PE_CHAT = TOKENS_CHAT.map((_, pos) => encodingPosicional(pos));
+const EMBEDDING_CON_PE_CHAT = EMBEDDING_CHAT.map((x, pos) => sumar(x, PE_CHAT[pos]).map(valor => redondear(valor, 2)));
+
+// Q, K y V con W_Q, W_K y W_V de la diapo 24 (x × W), y la masked self-attention de cada token.
+const porMatriz = (x, W) => W[0].map((_, c) => redondear(x.reduce((total, valor, f) => total + valor * W[f][c], 0), 2));
+const Q_CHAT = EMBEDDING_CON_PE_CHAT.map(x => porMatriz(x, W_Q));
+const K_CHAT = EMBEDDING_CON_PE_CHAT.map(x => porMatriz(x, W_K));
+const V_CHAT = EMBEDDING_CON_PE_CHAT.map(x => porMatriz(x, W_V));
+const ATENCION_CHAT = Q_CHAT.map((q, i) => {
+  const { score, escalado } = calcularScores(q, K_CHAT);
+  return { score, escalado, ...calcularPesos(escalado, V_CHAT, i + 1) };
+});
+const CAPAS_CHAT = apilarCapas(EMBEDDING_CON_PE_CHAT, ATENCION_CHAT.map(a => a.suma), true);
+
+// La respuesta y las candidatas de sus dos primeros tokens después de softmax: valores ilustrativos.
+// Con logits = ln(p), softmax devuelve justo esas probabilidades.
+const RESPUESTA = ["Había", "una", "vez", "un", "dragón", "que", "no", "sabía", "volar", "."];
+const CANDIDATAS = [{ token: "Había", p: 0.46 }, { token: "Érase", p: 0.17 }, { token: "En", p: 0.08 }, { token: "Un", p: 0.06 }];
+const CANDIDATAS_SIGUIENTES = [{ token: "una", p: 0.71 }, { token: "un", p: 0.12 }, { token: "muchos", p: 0.04 }, { token: "en", p: 0.03 }];
 const LOGITS = CANDIDATAS.map(candidata => redondear(Math.log(candidata.p), 2));
-const PROBABILIDAD_RESTO = redondear(1 - CANDIDATAS.reduce((total, candidata) => total + candidata.p, 0), 2);
 
 // ---------- Encoder-decoder ----------
 // Atención con sus propias WQ, WK y WV, guardando cada paso para mostrarlo.
@@ -564,6 +603,7 @@ const ENC_DEC = {
 const ANCHO_VISUAL = 1130;
 const COLUMNAS = [272, 508, 744, 980];   // centro horizontal de cada token
 const COLUMNAS_DEC = [272, 508, 744];    // tokens del decoder en el encoder-decoder
+const COLUMNAS_CHAT = [226, 382, 538, 694, 850, 1006];   // los seis tokens del chat del decoder-only
 const COLUMNAS_TRES = [390, 626, 862];   // entrenamiento del decoder-only: tres posiciones
 const COLUMNAS_CINCO = [236, 421, 606, 791, 976];   // entrenamiento del encoder-decoder: cinco posiciones
 const CENTRO_CADENA = 565;               // centro de la cadena del forward en la retropropagación
@@ -580,6 +620,8 @@ function formato(valor, decimales = 2) {
   const texto = valor.toFixed(decimales);
   return Number(texto) === 0 ? (0).toFixed(decimales) : texto;     // evita "-0.00"
 }
+// Los tokens de rol, como <|user|>, se escriben con < y >: en HTML van escapados.
+const escaparHtml = texto => texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // Azul para los positivos, naranja para los negativos y blanco en el cero.
 function intensidadDeValor(valor) {
@@ -662,26 +704,38 @@ function divisor(y) {
   return `<line class="divisor aparece" x1="24" y1="${y}" x2="1106" y2="${y}"/>`;
 }
 
-// Los actores de cada token del prompt
+// Los actores de cada token del prompt. Alcanzan para los seis tokens del chat del decoder-only.
+const porToken = crear => TOKENS_CHAT.map(() => crear());
 const fichas = TOKENS.map(token => crearActor("ficha", token));
-const ids = IDS.map(() => crearActor("id"));              // el número depende de la variante
-const principal = TOKENS.map(() => crearTira());           // el vector del token: embedding, después embedding + PE
-const tiraPE = TOKENS.map(() => crearTira());
-const mas = TOKENS.map(() => crearActor("signo", "+"));
-const tiraQ = TOKENS.map(() => crearTira());
-const tiraK = TOKENS.map(() => crearTira());
-const tiraV = TOKENS.map(() => crearTira());
-const chipScore = TOKENS.map(() => crearActor("chip"));
-const chipEscalado = TOKENS.map(() => crearActor("chip"));
-const chipMascara = TOKENS.map(() => crearActor("chip"));
-const chipAlfa = TOKENS.map(() => crearActor("chip alfa"));
-const tiraAlfaV = TOKENS.map(() => crearTira());
-const tiraZ = TOKENS.map(() => crearTira());               // salida de la atención
-const tiraSuma = TOKENS.map(() => crearTira());            // suma residual
-const tiraNorm = TOKENS.map(() => crearTira());            // después de Add & Norm
-const tiraOculta = TOKENS.map(() => crearTira(D_OCULTA, "oculta"));
-const tiraFFN = TOKENS.map(() => crearTira());
-const tiraSalida = TOKENS.map(() => crearTira());          // salida de la capa
+const fichasChat = TOKENS_CHAT.map(token => crearActor("ficha chica" + (ROLES.includes(token) ? " especial" : ""), escaparHtml(token)));
+const ids = porToken(() => crearActor("id"));
+const principal = porToken(() => crearTira());           // el vector del token: embedding, después embedding + PE
+const tiraPE = porToken(() => crearTira());
+const mas = porToken(() => crearActor("signo", "+"));
+const tiraQ = porToken(() => crearTira());
+const tiraK = porToken(() => crearTira());
+const tiraV = porToken(() => crearTira());
+const chipScore = porToken(() => crearActor("chip"));
+const chipEscalado = porToken(() => crearActor("chip"));
+const chipMascara = porToken(() => crearActor("chip"));
+const chipAlfa = porToken(() => crearActor("chip alfa"));
+const tiraAlfaV = porToken(() => crearTira());
+const tiraZ = porToken(() => crearTira());               // salida de la atención
+const tiraSuma = porToken(() => crearTira());            // suma residual
+const tiraNorm = porToken(() => crearTira());            // después de Add & Norm
+const tiraOculta = porToken(() => crearTira(D_OCULTA, "oculta"));
+const tiraFFN = porToken(() => crearTira());
+const tiraSalida = porToken(() => crearTira());          // salida de la capa
+
+// La secuencia que recorren las escenas compartidas: la frase de las diapos o, en la inferencia
+// del decoder-only, el mensaje dentro de la plantilla de chat (con tiras más angostas, para que entren seis).
+const FRASE = { tokens: TOKENS, fichas, columnas: COLUMNAS, ids: IDS, embedding: EMBEDDING, pe: PE, embeddingConPE: EMBEDDING_CON_PE };
+const CHAT = {
+  tokens: TOKENS_CHAT, fichas: fichasChat, columnas: COLUMNAS_CHAT, ids: IDS_CHAT,
+  embedding: EMBEDDING_CHAT, pe: PE_CHAT, embeddingConPE: EMBEDDING_CON_PE_CHAT,
+  q: Q_CHAT, k: K_CHAT, v: V_CHAT, atencion: ATENCION_CHAT, capas: CAPAS_CHAT,
+  angosta: true, insignia: "tokens de rol: valores ilustrativos",
+};
 
 // Los actores de cada token del decoder (encoder-decoder)
 const fichasDec = TOKENS_DEC.map(token => crearActor("ficha", token));
@@ -748,6 +802,13 @@ function crearBarras(candidatas, escala) {
   return actor;
 }
 const barras = crearBarras(CANDIDATAS, 640);
+const barrasSiguientes = crearBarras(CANDIDATAS_SIGUIENTES, 640);
+
+// La ventana del chat: el mensaje de la persona y la respuesta, que se escribe de a un token.
+const ventanaChat = crearActor("ventana", `<div class="mensaje usuario">Cuenta una historia.</div>
+  <div class="mensaje asistente"><span class="escrito"></span><span class="fin">${escaparHtml("<|end|>")}</span><i class="cursor"></i></div>`);
+const textoRespuesta = ventanaChat.querySelector(".escrito");
+const respuestaHasta = n => RESPUESTA.slice(0, n).join(" ").replace(/ \./g, ".");
 
 // Los actores del entrenamiento
 const fichasEntrada = [0, 1, 2, 3, 4].map(() => crearActor("ficha"));
@@ -773,6 +834,7 @@ let PASOS = [];
 let escenas = [];
 let escenaActual = 0;
 let pasoAnterior = null;
+let secuencia = FRASE;            // la frase de las diapos o el chat del decoder-only
 let tokenElegido = 0;             // token que mira a los demás en los pasos de atención
 let reproduciendo = false;
 let centrosDeLaFrase = COLUMNAS;  // dónde va cada palabra cuando la frase todavía está entera
@@ -793,13 +855,14 @@ function cancelarTemporizadores() {
 // =====================================================================
 // 6. Piezas comunes de las escenas
 // =====================================================================
-function fichasEn(y, lista = fichas, columnas = COLUMNAS, opciones = {}) {
+function fichasEn(y, lista = secuencia.fichas, columnas = secuencia.columnas, opciones = {}) {
   lista.forEach((ficha, i) => colocar(ficha, columnas[i], y, typeof opciones === "function" ? opciones(i) : opciones));
 }
 function idsEn(y) {
-  ids.forEach((id, i) => {
-    id.innerHTML = `ID <b>${variante.ids[i]}</b>`;
-    colocar(id, COLUMNAS[i], y, { desde: [COLUMNAS[i], y - 24], demora: i * 120 });
+  secuencia.ids.forEach((valor, i) => {
+    const x = secuencia.columnas[i];
+    ids[i].innerHTML = `ID <b>${valor}</b>`;
+    colocar(ids[i], x, y, { desde: [x, y - 24], demora: i * 120 });
   });
 }
 function mostrarLeyenda() {
@@ -821,7 +884,7 @@ function anchoDeFicha(texto, clase = "") {
 
 // Pone fichas una al lado de la otra, centradas. Devuelve el centro de cada una y el borde derecho.
 function fichasEnFila(lista, y, opciones = {}, separacion = 22, centro = CENTRO) {
-  const anchos = lista.map(ficha => anchoDeFicha(ficha.textContent));
+  const anchos = lista.map(ficha => anchoDeFicha(ficha.textContent, ficha.classList.contains("chica") ? "chica" : ""));
   const total = anchos.reduce((a, b) => a + b, 0) + separacion * (lista.length - 1);
   let izquierda = centro - total / 2;
   const centros = lista.map((ficha, n) => {
@@ -875,8 +938,8 @@ function grosorLineal(alfa) {
 // Un token enmascarado (α = 0) no recibe arco.
 function dibujarArcos(columnas, elegido, alfas, yBase, grosor, animar) {
   const desde = columnas[elegido];
-  const alturas = [0, 36, 68, 98];                   // alto del arco según la distancia entre tokens
-  const salidas = [0, 44, 34, 24];                   // de qué punto de la ficha sale, para que no se crucen
+  const alturas = [0, 36, 68, 98, 106, 112];         // alto del arco según la distancia entre tokens
+  const salidas = [0, 44, 34, 24, 16, 8];            // de qué punto de la ficha sale, para que no se crucen
   const clase = animar ? "arco trazo" : "arco";
   let arcos = "", valores = "";
   alfas.forEach((alfa, j) => {
@@ -926,6 +989,29 @@ function escenaTokenizacion(fase) {
   if (fase === 3) idsEn(346);                        // y sus IDs
 }
 
+// Decoder-only: el mensaje del chat entra dentro de la plantilla, con sus tokens de rol.
+function escenaTokenizacionChat(fase) {
+  const Y = { ventana: 30, fichas: 300, notas: 362, ids: 364 };
+  const centroFila = (COLUMNAS_CHAT[0] + COLUMNAS_CHAT[COLUMNAS_CHAT.length - 1]) / 2;
+  ventanaChat.classList.add("sinRespuesta");
+  ventanaChat.classList.remove("terminada");
+  if (fase === 1) {                                  // lo que escribe la persona
+    colocar(ventanaChat, centroFila, 190);
+    return;
+  }
+  colocar(ventanaChat, centroFila, Y.ventana, { opacidad: 0.45 });
+  fichasEn(Y.fichas, fichasChat, COLUMNAS_CHAT, i => ({ desde: [centroFila, Y.ventana + 60], demora: i * 90 }));
+  let svg = flecha(centroFila, Y.ventana + 118, centroFila, Y.fichas - 8)
+    + `<text class="textoFlecha aparece" x="${centroFila + 16}" y="${(Y.ventana + 118 + Y.fichas) / 2}" style="text-anchor: start">plantilla de chat</text>`;
+  if (fase === 2) {                                  // qué marca cada token de rol
+    nota("rolUsuario", "abre el mensaje de la persona", COLUMNAS_CHAT[0], Y.notas, { demora: 500 });
+    nota("rolAsistente", "abre el turno del asistente", 990, Y.notas, { demora: 650 });
+  } else {
+    idsEn(Y.ids);
+  }
+  trazos.innerHTML = svg;
+}
+
 // ---------- Embeddings ----------
 function escenaEmbeddings() {
   const Y = { fichas: 150, ids: 220, vector: 316 };
@@ -933,10 +1019,11 @@ function escenaEmbeddings() {
   idsEn(Y.ids);
   rotulo("principal", "Embedding", Y.vector);
   mostrarLeyenda();
+  if (secuencia.insignia) mostrarInsignia(secuencia.insignia);
   let svg = "";
-  TOKENS.forEach((_, i) => {
-    const x = COLUMNAS[i];
-    ponerValores(principal[i], EMBEDDING[i]);
+  secuencia.tokens.forEach((_, i) => {
+    const x = secuencia.columnas[i];
+    ponerValores(principal[i], secuencia.embedding[i]);
     colocar(principal[i], x, Y.vector, { desde: [x, Y.fichas], demora: i * 150 });   // el vector baja de la ficha
     svg += flecha(x, Y.ids + 34, x, Y.vector - 6, 0.3 + i * 0.15);
   });
@@ -949,11 +1036,12 @@ function escenaPosicional(fase) {
   fichasEn(Y.fichas);
   idsEn(Y.ids);
   mostrarLeyenda();
+  if (secuencia.insignia) mostrarInsignia(secuencia.insignia);
   let svg = "";
-  TOKENS.forEach((_, i) => {
-    const x = COLUMNAS[i];
-    ponerValores(principal[i], EMBEDDING[i]);
-    ponerValores(tiraPE[i], PE[i]);
+  secuencia.tokens.forEach((_, i) => {
+    const x = secuencia.columnas[i];
+    ponerValores(principal[i], secuencia.embedding[i]);
+    ponerValores(tiraPE[i], secuencia.pe[i]);
     colocar(principal[i], x, Y.vector);
     svg += flecha(x, Y.ids + 34, x, Y.vector - 6);
     if (fase === 1) {                                // aparece el PE de cada posición
@@ -963,7 +1051,7 @@ function escenaPosicional(fase) {
     } else {                                         // el PE sube y se suma al embedding
       colocar(tiraPE[i], x, Y.vector, { opacidad: 0, desde: [x, Y.pe] });
       despues(650, () => {
-        ponerValores(principal[i], EMBEDDING_CON_PE[i]);
+        ponerValores(principal[i], secuencia.embeddingConPE[i]);
         principal[i].classList.add("pulso");
       });
     }
@@ -1194,7 +1282,7 @@ function escenaCapasDe(config, fase) {
   const Y = { fichas: 24, entrada: 100, capa: 164 };
   armarCajaCapa(config.subcapas, config.compacta);
   const ySalida = config.ySalida || Y.capa + cajaCapa.offsetHeight + 36;
-  const xDerecha = config.columnas[config.columnas.length - 1] + 100;    // borde derecho de la última tira
+  const xDerecha = config.columnas[config.columnas.length - 1] + config.tirasSalida[0].offsetWidth / 2;   // borde derecho de la última tira
   let svg = "";
   mostrarLeyenda();
   mostrarInsignia();
@@ -1265,13 +1353,18 @@ function escenaCapasEncoder(fase) {
 // 8. Escenas del decoder-only
 // =====================================================================
 
-// Matriz de 4 × 4: una fila por token que mira (Q) y una columna por token mirado (K).
+// Matriz de la máscara: una fila por token que mira (Q) y una columna por token mirado (K).
+// Con los seis tokens del chat las celdas son más chicas y los nombres de las columnas van inclinados.
 function llenarMatriz(matriz, titulo, filas, elegido, textoBloqueado) {
+  const tokens = secuencia.tokens;
+  const larga = tokens.length > 4;
+  matriz.classList.toggle("larga", larga);
+  matriz.style.gridTemplateColumns = larga ? `132px repeat(${tokens.length}, 50px)` : "";
   let html = `<div class="titulo">${titulo}</div><span></span>`;
-  html += TOKENS.map(token => `<span class="cabecera">${token}</span>`).join("");
+  html += tokens.map(token => `<span class="cabecera columna"><span>${escaparHtml(token)}</span></span>`).join("");
   filas.forEach((fila, i) => {
     const marca = i === elegido ? " elegida" : "";
-    html += `<span class="cabecera fila${marca}">${TOKENS[i]}</span>`;
+    html += `<span class="cabecera fila${marca}">${escaparHtml(tokens[i])}</span>`;
     fila.forEach((valor, j) => {
       if (j > i) html += `<span class="valor bloqueada${marca}">${textoBloqueado}</span>`;
       else html += `<span class="valor${marca}" style="background-color: ${colorDeValor(valor)}">${formato(valor, 3)}</span>`;
@@ -1281,29 +1374,39 @@ function llenarMatriz(matriz, titulo, filas, elegido, textoBloqueado) {
 }
 
 // ---------- Masked self-attention ----------
+// Recorre la secuencia del chat: Q, K y V salen de W_Q, W_K y W_V de la diapo 24.
 function escenaAtencionEnmascarada(fase) {
-  const Y = { fichas: 118, x: 184, q: 236, k: 280, v: 324, score: 378, escalado: 418, mascara: 458, alfa: 498, alfaV: 544, suma: 620 };
+  const Y = { fichas: 118, x: 184, q: 236, k: 280, v: 324, score: 378, escalado: 418, mascara: 458, alfa: 498, alfaV: 544, suma: 620, matrices: 236 };
+  const { tokens, columnas } = secuencia;
   const elegido = tokenElegido;
-  const atencion = ATENCION_CON_MASCARA[elegido];
+  const atencion = secuencia.atencion[elegido];
+  const mitad = (columnas[1] - columnas[0]) / 2;     // de una columna al punto medio con la siguiente
   const tenue = 0.22;
   const comparaQyK = fase >= 2 && fase <= 4;
   const usaV = fase === 5;
   let svg = "";
 
   fichasEn(Y.fichas);
-  fichas.forEach((ficha, i) => {
+  secuencia.fichas.forEach((ficha, i) => {
     ficha.classList.add("clicable");
     ficha.classList.toggle("elegida", fase >= 2 && i === elegido);
   });
   mostrarLeyenda();
+  if (!usaV) mostrarInsignia(secuencia.insignia);     // en α × V, abajo va la nota de la salida
 
-  if (fase === 6) {                                  // la máscara completa, para los cuatro tokens
-    llenarMatriz(matrizScore, 'Score / <span class="raiz">√</span>d<sub>k</sub> con la máscara', ATENCION_CON_MASCARA.map(a => a.escalado), elegido, "−∞");
-    llenarMatriz(matrizAlfa, "softmax: α", ATENCION_CON_MASCARA.map(a => a.alfa), elegido, "0");
-    colocar(matrizScore, 80, 236, { ancla: "izquierda" });
-    colocar(matrizAlfa, 620, 236, { ancla: "izquierda", demora: 250 });
-    svg += flecha(530, 398, 610, 398) + `<text class="textoFlecha" x="570" y="384">softmax</text>`;
-    nota("lecturaMatriz", "Cada fila es el token que mira (Q) y cada columna, el token mirado (K).", 570, 548, { demora: 400 });
+  if (fase === 6) {                                  // la máscara completa, para todos los tokens
+    llenarMatriz(matrizScore, 'Score / <span class="raiz">√</span>d<sub>k</sub> con la máscara', secuencia.atencion.map(a => a.escalado), elegido, "−∞");
+    llenarMatriz(matrizAlfa, "softmax: α", secuencia.atencion.map(a => a.alfa), elegido, "0");
+    const ancho = matrizScore.offsetWidth;
+    const alto = matrizScore.offsetHeight;
+    const hueco = 90;
+    const izquierda = (ANCHO_VISUAL - 2 * ancho - hueco) / 2;
+    const yFlecha = Y.matrices + alto / 2 + 20;
+    colocar(matrizScore, izquierda, Y.matrices, { ancla: "izquierda" });
+    colocar(matrizAlfa, izquierda + ancho + hueco, Y.matrices, { ancla: "izquierda", demora: 250 });
+    svg += flecha(izquierda + ancho + 10, yFlecha, izquierda + ancho + hueco - 10, yFlecha)
+      + `<text class="textoFlecha" x="${izquierda + ancho + hueco / 2}" y="${yFlecha - 14}">softmax</text>`;
+    nota("lecturaMatriz", "Cada fila es el token que mira (Q) y cada columna, el token mirado (K).", ANCHO_VISUAL / 2, Y.matrices + alto + 26, { demora: 400 });
     trazos.innerHTML = svg;
     return;
   }
@@ -1323,14 +1426,14 @@ function escenaAtencionEnmascarada(fase) {
     rotulo("z", "Suma", Y.suma);
   }
 
-  TOKENS.forEach((_, i) => {
-    const x = COLUMNAS[i];
+  tokens.forEach((_, i) => {
+    const x = columnas[i];
     const visible = i <= elegido;                    // el token elegido solo ve los anteriores y a sí mismo
     const entrada = fase === 1 ? i * 60 : 0;
-    ponerValores(principal[i], EMBEDDING_CON_PE[i]);
-    ponerValores(tiraQ[i], Q[i]);
-    ponerValores(tiraK[i], K[i]);
-    ponerValores(tiraV[i], V[i]);
+    ponerValores(principal[i], secuencia.embeddingConPE[i]);
+    ponerValores(tiraQ[i], secuencia.q[i]);
+    ponerValores(tiraK[i], secuencia.k[i]);
+    ponerValores(tiraV[i], secuencia.v[i]);
     colocar(principal[i], x, Y.x);
     colocar(tiraQ[i], x, Y.q, { desde: [x, Y.x], demora: entrada, opacidad: usaV || (comparaQyK && i !== elegido) ? tenue : 1 });
     colocar(tiraK[i], x, Y.k, { desde: [x, Y.x], demora: entrada + 150, opacidad: usaV ? tenue : 1 });
@@ -1357,19 +1460,19 @@ function escenaAtencionEnmascarada(fase) {
       ponerValores(tiraAlfaV[i], atencion.alfaV[i], 3);
       colocar(tiraAlfaV[i], x, Y.alfaV, { desde: [x, Y.v], demora: i * 120, opacidad: visible ? 1 : 0.35 });
       svg += `<line class="conector aparece" x1="${x}" y1="${Y.alfaV + 42}" x2="${x}" y2="${Y.alfaV + 56}"/>`;
-      if (i > 0) svg += `<text class="signoSuma aparece" x="${x - 118}" y="${Y.alfaV + 21}">+</text>`;
+      if (i > 0) svg += `<text class="signoSuma aparece" x="${x - mitad}" y="${Y.alfaV + 21}">+</text>`;
     }
   });
 
   if (usaV) {                                        // la salida de la atención del token elegido
-    const x = COLUMNAS[elegido];
-    svg += `<line class="conector aparece" x1="${COLUMNAS[0]}" y1="${Y.alfaV + 56}" x2="${COLUMNAS[3]}" y2="${Y.alfaV + 56}"/>`;
+    const x = columnas[elegido];
+    svg += `<line class="conector aparece" x1="${columnas[0]}" y1="${Y.alfaV + 56}" x2="${columnas[columnas.length - 1]}" y2="${Y.alfaV + 56}"/>`;
     svg += flecha(x, Y.alfaV + 56, x, Y.suma - 4, 0.2);
     ponerValores(tiraZ[elegido], atencion.suma, 3);
     colocar(tiraZ[elegido], x, Y.suma, { desde: [x, Y.alfaV], demora: 300 });
-    nota("contextualizado", `Salida de la atención de "<b>${TOKENS[elegido]}</b>"`, Math.min(Math.max(x, 200), 930), Y.suma + 46, { demora: 300 });
+    nota("contextualizado", `Salida de la atención de "<b>${escaparHtml(tokens[elegido])}</b>"`, Math.min(Math.max(x, 200), 930), Y.suma + 46, { demora: 300 });
   }
-  if (fase >= 4) svg += dibujarArcos(COLUMNAS, elegido, atencion.alfa, Y.fichas - 6, grosorLineal, arcosAnimados("mascara-" + elegido));
+  if (fase >= 4) svg += dibujarArcos(columnas, elegido, atencion.alfa, Y.fichas - 6, grosorLineal, arcosAnimados("mascara-" + elegido));
   trazos.innerHTML = svg;
 }
 
@@ -1401,18 +1504,18 @@ function mostrarBarras(x, y, actor = barras) {
 
 function escenaLinear(fase) {
   const Y = { fichas: 30, salida: 100, linear: 178, logits: 246, softmax: 352, barras: 420 };
-  const ultimas = CAPAS_DECODER[N_CAPAS - 1].salida;
-  const ultimo = TOKENS.length - 1;
-  const xUltimo = COLUMNAS[ultimo];
+  const ultimas = secuencia.capas[N_CAPAS - 1].salida;
+  const ultimo = secuencia.tokens.length - 1;       // <|assistant|>: su vector predice la primera palabra
+  const xUltimo = secuencia.columnas[ultimo];
   let svg = "";
 
   mostrarLeyenda();
   mostrarInsignia("vectores y logits: valores ilustrativos");
   fichasEn(Y.fichas);
   rotulo("salida", "Salida de la última capa", Y.salida);
-  TOKENS.forEach((_, i) => {
+  secuencia.tokens.forEach((_, i) => {
     ponerValores(tiraSalida[i], ultimas[i]);
-    colocar(tiraSalida[i], COLUMNAS[i], Y.salida, { opacidad: i === ultimo ? 1 : 0.3 });
+    colocar(tiraSalida[i], secuencia.columnas[i], Y.salida, { opacidad: i === ultimo ? 1 : 0.3 });
   });
   tiraSalida[ultimo].classList.add("resaltada");
 
@@ -1441,30 +1544,47 @@ function escenaLinear(fase) {
 }
 
 // ---------- Generación autorregresiva ----------
+// "Había" entra a la secuencia y todo vuelve a pasar; después la respuesta se escribe en el chat
+// de a un token, hasta <|end|>.
 function escenaGeneracion(fase) {
-  const [nueva, siguiente, puntos, eos] = fichasNuevas;
-  prepararFicha(nueva, CANDIDATAS[0].token);
-  nueva.classList.add("elegida");
+  const [nueva, siguiente] = fichasNuevas;
   let svg = "";
 
-  if (fase === 1) {                                  // "una" entra a la secuencia y todo vuelve a pasar
-    const Y = { fila: 150, caja: 270, siguiente: 380 };
-    const { centros, derecha } = fichasEnFila([...fichas, nueva], Y.fila);
+  if (fase === 1) {
+    const Y = { fila: 40, caja: 140, barras: 262 };
+    prepararFicha(nueva, RESPUESTA[0], "chica");
+    nueva.classList.add("elegida");
+    const { centros, derecha } = fichasEnFila([...fichasChat, nueva], Y.fila, {}, 16);
     cajaDecoder.innerHTML = "Decoder: N capas, Linear y softmax";
     colocar(cajaDecoder, X_CAJA, Y.caja, { ancla: "izquierda" });
-    centros.forEach(x => { svg += flecha(x, Y.fila + 60, x, Y.caja - 3); });
-    prepararFicha(siguiente, "?", "fantasma");
-    colocar(siguiente, CENTRO, Y.siguiente, { demora: 400 });
-    nota("siguiente", "token siguiente", CENTRO, Y.siguiente + 66, { demora: 400 });
-    svg += flecha(CENTRO, Y.caja + 62, CENTRO, Y.siguiente - 3, 0.4);
-    const xInicio = CENTRO + anchoDeFicha("?") / 2 + 6;
-    svg += `<path class="conector residual aparece" style="--demora: .7s" marker-end="url(#puntaAzul)" d="M ${xInicio} ${Y.siguiente + 28} H 1106 q 10 0 10 -10 V ${Y.fila + 38} q 0 -10 -10 -10 H ${derecha + 10}"/>`;
-  } else {                                           // un token por vez, hasta EOS
-    prepararFicha(puntos, "…", "fantasma");
-    prepararFicha(eos, "EOS", "especial");
-    fichasEnFila([...fichas, nueva, puntos, eos], 250, n => ({ demora: n >= 5 ? (n - 4) * 450 : 0 }), 18, 565);   // sin rótulos: centrada en la zona visual
+    centros.forEach(x => { svg += flecha(x, Y.fila + 48, x, Y.caja - 3); });
+    svg += flecha(509, Y.caja + 62, 509, Y.barras - 3, 0.3);
+    mostrarBarras(170, Y.barras, barrasSiguientes);
+    barrasSiguientes.classList.add("conElegida");
+    mostrarInsignia("probabilidades ilustrativas");
+    prepararFicha(siguiente, RESPUESTA[1]);
+    siguiente.classList.add("elegida");
+    colocar(siguiente, 990, Y.barras - 13, { demora: 500 });
+    svg += flecha(860, Y.barras + 15, 928, Y.barras + 15, 0.5);
+    const xInicio = 990 + anchoDeFicha(RESPUESTA[1]) / 2 + 6;   // "una" vuelve a entrar a la secuencia
+    svg += `<path class="conector residual aparece" style="--demora: .9s" marker-end="url(#puntaAzul)" d="M ${xInicio} ${Y.barras + 15} H 1106 q 10 0 10 -10 V ${Y.fila + 32} q 0 -10 -10 -10 H ${derecha + 8}"/>`;
+    trazos.innerHTML = svg;
+    return;
   }
-  trazos.innerHTML = svg;
+
+  const yVentana = 170;
+  ventanaChat.classList.remove("sinRespuesta");
+  ventanaChat.classList.toggle("terminada", fase === 3);
+  colocar(ventanaChat, ANCHO_VISUAL / 2, yVentana);
+  if (fase === 3) {                                  // la respuesta completa y el token que cierra el turno
+    textoRespuesta.textContent = respuestaHasta(RESPUESTA.length);
+    nota("fin", "<b>&lt;|end|&gt;</b> cierra el turno del asistente: la generación se detiene.", ANCHO_VISUAL / 2, yVentana + ventanaChat.offsetHeight + 26, { demora: 300 });
+    return;
+  }
+  textoRespuesta.textContent = "";                   // un token por vez, apenas se genera
+  const ritmo = 380;
+  RESPUESTA.forEach((_, n) => despues(500 + n * ritmo, () => { textoRespuesta.textContent = respuestaHasta(n + 1); }));
+  return 500 + RESPUESTA.length * ritmo + 1400;
 }
 
 // =====================================================================
@@ -2128,8 +2248,8 @@ const CONFIG_CAPAS = {
     subcapas: ["Self-Attention", "Add & Norm", "Feed-Forward", "Add & Norm"],
   },
   decoder: {
-    fichas, columnas: COLUMNAS, tirasEntrada: principal, tirasSalida: tiraSalida,
-    entrada: EMBEDDING_CON_PE, capas: CAPAS_DECODER, ySalida: 452,
+    fichas: fichasChat, columnas: COLUMNAS_CHAT, tirasEntrada: principal, tirasSalida: tiraSalida,
+    entrada: EMBEDDING_CON_PE_CHAT, capas: CAPAS_CHAT, ySalida: 452,
     subcapas: ["Masked Self-Attention", "Add & Norm", "Feed-Forward", "Add & Norm"],
   },
   encoderDecoder: {
@@ -2139,7 +2259,8 @@ const CONFIG_CAPAS = {
   },
 };
 
-const LISTA_DE_TOKENS = '<span class="formula">["Cuenta", "una", "historia", "."]</span>';
+const listaDeTokens = lista => `<span class="formula lista">[${lista.map(token => `"${escaparHtml(token)}"`).join(", ")}]</span>`;
+const LISTA_DE_TOKENS = listaDeTokens(TOKENS);
 const listaDeIds = lista => `<span class="formula">[${lista.join(", ")}]</span>`;
 
 const PASOS_ENCODER = [
@@ -2238,11 +2359,12 @@ const PASOS_ENCODER = [
 const PASOS_DECODER = [
   {
     ...PASOS_ENCODER[0],
+    dibujar: escenaTokenizacionChat,
     esquema: ["decEntrada"],
     lineas: () => [
-      'El prompt entra como texto: <b>"Cuenta una historia."</b>',
-      "Se parte en tokens:" + LISTA_DE_TOKENS,
-      "Cada token tiene su ID en el vocabulario:" + listaDeIds(IDS_DECODER),
+      'La persona escribe en el chat: <b>"Cuenta una historia."</b>',
+      "Una plantilla de chat marca de quién es cada parte con tokens de rol, y todo se parte en tokens:" + listaDeTokens(TOKENS_CHAT),
+      "Cada token tiene su ID en el vocabulario:" + listaDeIds(IDS_CHAT),
     ],
   },
   { ...PASOS_ENCODER[1], esquema: ["decEmbedding"] },
@@ -2253,14 +2375,14 @@ const PASOS_DECODER = [
     titulo: "Paso 4: Masked Self-Attention en el Decoder",
     dibujar: escenaAtencionEnmascarada,
     esquema: ["decMasked"],
-    tokenInicial: 2,
+    tokenInicial: 3,
     pista: () => "Clic en otro token para ver cuáles ve.",
     lineas: () => [
       "Q, K y V salen de W<sub>Q</sub>, W<sub>K</sub> y W<sub>V</sub>, igual que en el encoder.",
       'Score: <b>Q × K<sup>T</sup></b> y <b>Score / <span class="raiz">√</span>d<sub>k</sub></b>',
       "Cada token solo ve los anteriores: los que vienen después se enmascaran con <b>−∞</b>.",
       "softmax vuelve 0 los <b>−∞</b>: el token no mira hacia adelante.",
-      `<b>α × V</b> y la suma: la salida de "${TOKENS[tokenElegido]}" solo usa los tokens anteriores y a sí mismo.`,
+      `<b>α × V</b> y la suma: la salida de "${escaparHtml(TOKENS_CHAT[tokenElegido])}" solo usa los tokens anteriores y a sí mismo.`,
       "La máscara completa es triangular: cada token ve los anteriores y a sí mismo.",
     ],
   },
@@ -2282,9 +2404,9 @@ const PASOS_DECODER = [
     dibujar: escenaLinear,
     esquema: linea => linea === 0 ? ["decLinear"] : ["decSoftmax"],
     lineas: () => [
-      "El vector del último token pasa por una capa Linear con <b>W<sub>vocab</sub></b>, que da los logits: uno por cada token del vocabulario.",
+      "El vector del último token, <b>&lt;|assistant|&gt;</b>, pasa por una capa Linear con <b>W<sub>vocab</sub></b>, que da los logits: uno por cada token del vocabulario.",
       "softmax convierte los logits en probabilidades.",
-      'Se elige <b>"una"</b>, la más probable.',
+      'Se elige <b>"Había"</b>, la más probable: es la primera palabra de la respuesta.',
     ],
   },
   {
@@ -2294,8 +2416,9 @@ const PASOS_DECODER = [
     dibujar: escenaGeneracion,
     esquema: ["decSoftmax", "decEntrada"],
     lineas: () => [
-      '"una" se agrega al final de la entrada y la secuencia vuelve a pasar por el decoder para predecir el token siguiente.',
-      "Se repite de forma autorregresiva, un token por vez, hasta <b>EOS</b>.",
+      '"Había" se agrega al final de la secuencia, que vuelve a pasar por el decoder. Ahora la más probable es <b>"una"</b>.',
+      "Se repite de forma autorregresiva, un token por vez, y cada uno se muestra apenas sale: por eso la respuesta aparece de a poco.",
+      "La respuesta termina cuando el modelo genera <b>&lt;|end|&gt;</b>, el token que cierra el turno del asistente.",
     ],
   },
 ];
@@ -2518,11 +2641,11 @@ const PASOS_ENTRENA_ENC_DEC = [
 ];
 
 const VARIANTES = [
-  { clave: "encoder-only", nombre: "Encoder-only", pasos: PASOS_ENCODER, entrenamiento: PASOS_ENTRENA_ENCODER, ids: IDS,
+  { clave: "encoder-only", nombre: "Encoder-only", pasos: PASOS_ENCODER, entrenamiento: PASOS_ENTRENA_ENCODER,
     usaPieza: id => id.startsWith("enc") || id === "perdida" },
-  { clave: "decoder-only", nombre: "Decoder-only", pasos: PASOS_DECODER, entrenamiento: PASOS_ENTRENA_DECODER, ids: IDS_DECODER,
+  { clave: "decoder-only", nombre: "Decoder-only", pasos: PASOS_DECODER, entrenamiento: PASOS_ENTRENA_DECODER, secuencia: CHAT,
     usaPieza: id => (id.startsWith("dec") && id !== "decCruzada" && id !== "decNorma2") || id === "perdida" },
-  { clave: "encoder-decoder", nombre: "Encoder-decoder", pasos: PASOS_ENC_DEC, entrenamiento: PASOS_ENTRENA_ENC_DEC, ids: IDS,
+  { clave: "encoder-decoder", nombre: "Encoder-decoder", pasos: PASOS_ENC_DEC, entrenamiento: PASOS_ENTRENA_ENC_DEC,
     usaPieza: id => id !== "encPerdida",
     textosDeEntrenamiento: { decEntrada: "Salida desplazada" } },     // como "Outputs (shifted right)" en Vaswani
 ];
@@ -2724,6 +2847,8 @@ function elegirVariante(clave, modoPedido = modo) {
   variante = VARIANTES.find(v => v.clave === clave) || VARIANTES[0];
   modo = modoPedido === "entrenamiento" ? "entrenamiento" : "inferencia";
   PASOS = modo === "entrenamiento" ? variante.entrenamiento : variante.pasos;
+  secuencia = modo === "inferencia" && variante.secuencia || FRASE;
+  visual.classList.toggle("angosta", Boolean(secuencia.angosta));
   escenas = [];
   PASOS.forEach((paso, numeroDePaso) => {
     paso.lineas().forEach((_, linea) => escenas.push({ paso: numeroDePaso, linea }));
@@ -2791,8 +2916,8 @@ interruptor.addEventListener("click", () => {        // inferencia o entrenamien
 });
 
 // En los pasos de atención, un clic en una ficha elige el token que mira a los demás.
-[...fichas, ...fichasDec].forEach(ficha => ficha.addEventListener("click", () => {
-  tokenElegido = fichas.includes(ficha) ? fichas.indexOf(ficha) : fichasDec.indexOf(ficha);
+[...fichas, ...fichasChat, ...fichasDec].forEach(ficha => ficha.addEventListener("click", () => {
+  tokenElegido = [fichas, fichasChat, fichasDec].find(lista => lista.includes(ficha)).indexOf(ficha);
   mostrarEscena(escenaActual);
 }));
 
